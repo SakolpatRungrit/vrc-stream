@@ -113,7 +113,7 @@ public sealed class Streamer : IDisposable
             cap = new WasapiLoopbackCapture();
             var wf = cap.WaveFormat;   // shared-mode mix format, normally 32-bit float
             var fmt = wf.BitsPerSample == 16 ? "s16le" : "f32le";
-            args.Append($"-thread_queue_size 1024 -f {fmt} -ar {wf.SampleRate} -ac {wf.Channels} -i pipe:0 ");
+            args.Append($"-f {fmt} -ar {wf.SampleRate} -ac {wf.Channels} -i pipe:0 ");
             graph += $";[0:a]asetpts={Wallclock},aresample=async=1000:first_pts=0[a]";
         }
 
@@ -122,7 +122,7 @@ public sealed class Streamer : IDisposable
         args.Append(EncoderArgs(enc, s));
         args.Append($" -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:8554/{s.StreamPath}");
 
-        log = new StreamWriter(LogPath) { AutoFlush = true };
+        log = new StreamWriter(LogPath, append: cpuUpload) { AutoFlush = true };   // keep the GPU attempt's log when retrying
         log.WriteLine($"ffmpeg {args}");
 
         var proc = new Process
