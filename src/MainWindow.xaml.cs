@@ -164,7 +164,8 @@ public partial class MainWindow : Window
         SetNet("Checking your network…", HintGray);
         string lan = LanIp();
         var publicIp = http.GetStringAsync("https://api.ipify.org");
-        string? routerIp = await Task.Run(() => Upnp.Map(Port, lan));
+        string why = "";
+        string? routerIp = await Task.Run(() => Upnp.Map(Port, lan, out why));
         string pub;
         try { pub = (await publicIp).Trim(); }
         catch
@@ -183,7 +184,7 @@ public partial class MainWindow : Window
         if (!settings.FirewallRuleAdded) { settings.FirewallRuleAdded = AddFirewallRule(); settings.Save(); }
 
         if (routerIp == null)
-            SetNet($"Couldn't open the port automatically (UPnP is off on your router). Forward TCP {Port} to {lan} in your router settings.", Amber);
+            SetNet($"Couldn't open the port automatically ({why}). Or forward TCP {Port} to {lan} in your router settings.", Amber);
         else if (routerIp != pub)
             SetNet($"Your router's internet address ({routerIp}) isn't your public one ({pub}): your ISP uses CGNAT or you have two routers. " +
                    "Friends can't reach you directly - ask your ISP for a public IP.", Red);
