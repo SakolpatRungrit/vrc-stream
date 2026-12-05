@@ -2,7 +2,6 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
-using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text.Json;
 using System.Windows;
@@ -277,16 +276,15 @@ public partial class MainWindow : Window
 
     static string LanIp()
     {
-        foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+        // The address Windows routes internet traffic from = the adapter behind your router.
+        // Skips Radmin (26.x), Hamachi, Tailscale and other VPN adapters that also have gateways.
+        try
         {
-            if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
-            var ipp = ni.GetIPProperties();
-            // the adapter with a real IPv4 gateway is the home network (skips VPNs like Tailscale)
-            if (!ipp.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any))) continue;
-            var ip = ipp.UnicastAddresses.FirstOrDefault(a => a.Address.AddressFamily == AddressFamily.InterNetwork);
-            if (ip != null) return ip.Address.ToString();
+            using var sock = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+            sock.Connect("8.8.8.8", 53);   // UDP connect only picks a route; nothing is sent
+            return ((IPEndPoint)sock.LocalEndPoint!).Address.ToString();
         }
-        return "127.0.0.1";
+        catch { return "127.0.0.1"; }
     }
 
     static bool AddFirewallRule()
