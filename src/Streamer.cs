@@ -102,8 +102,10 @@ public sealed class Streamer : IDisposable
         Stop();
         lastError = "";
 
+        // Fast = GPU frames straight into NVENC/AMF. Other encoders need RAM frames, so they always take the NV12 path.
+        bool fast = s.Mode == "Fast" && enc is "h264_nvenc" or "h264_amf";
         var args = new StringBuilder("-hide_banner -nostdin -loglevel warning -stats -stats_period 1 ");
-        var graph = VideoChain(src, s) + "[v]";
+        var graph = VideoChain(src, s, fast) + "[v]";
 
         if (s.Audio)
         {
@@ -116,7 +118,7 @@ public sealed class Streamer : IDisposable
 
         args.Append($"-filter_complex {graph} -map [v] ");
         if (s.Audio) args.Append("-map [a] -c:a aac -b:a 160k -ar 48000 -ac 2 ");
-        args.Append(EncoderArgs(enc, s));
+        args.Append(EncoderArgs(enc, s, tagBt709: !fast));
         args.Append($" -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:8554/{s.StreamPath}");
 
         log = new StreamWriter(LogPath) { AutoFlush = true };
@@ -163,7 +165,7 @@ public sealed class Streamer : IDisposable
         }
     }
 
-    static string VideoChain(CaptureSource src, Settings s)
+    static string VideoChain(CaptureSource src, Settings s, bool fast)
     {
         var size = s.Resolution switch
         {
@@ -175,15 +177,16 @@ public sealed class Streamer : IDisposable
         var target = src.IsWindow ? $"hwnd={src.Handle.ToInt64()}" : $"hmonitor={src.Handle.ToInt64()}";
         var v = $"gfxcapture={target}:{size}:resize_mode=scale_aspect:scale_mode=bicubic:max_framerate={s.Fps}:capture_cursor=1" +
                 $",setpts={Wallclock},fps={s.Fps}";
-        // VRChat's player (Media Foundation) only decodes NV12 4:2:0; RGB frames fed to NVENC come out 4:4:4/RGB-tagged.
+        if (fast) return v;
+        // Compatible: NV12 4:2:0 BT.709 like OBS, the format VRChat's Media Foundation player is built for.
         // shortcut: BGRA->NV12 runs on the CPU (~ms/frame); move to a GPU scaler (scale_d3d11) if CPU use matters.
         return v + ",hwdownload,format=bgra,scale=out_color_matrix=bt709:out_range=tv,format=nv12";
     }
 
-    static string EncoderArgs(string enc, Settings s)
+    static string EncoderArgs(string enc, Settings s, bool tagBt709)
     {
         string b = $"{s.BitrateMbps}M", buf = $"{s.BitrateMbps * 500}k",
-               gop = $"-g {s.Fps} -bf 0 -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv";
+               gop = $"-g {s.Fps} -bf 0" + (tagBt709 ? " -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv" : "");
         return enc switch
         {
             "h264_nvenc" => $"-c:v h264_nvenc -preset p5 -tune ull -rc cbr -b:v {b} -maxrate {b} -bufsize {buf} {gop} -zerolatency 1 -profile:v high",

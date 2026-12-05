@@ -17,7 +17,12 @@ namespace VRCStream;
 public partial class MainWindow : Window
 {
     static readonly Brush Red = new SolidColorBrush(Color.FromRgb(0xE5, 0x48, 0x4D));
-    static readonly Brush HintGray = new SolidColorBrush(Color.FromRgb(0x66, 0x66, 0x7E));
+    static readonly Brush HintGray = new SolidColorBrush(Color.FromRgb(0x5E, 0x76, 0x86));
+    static readonly Brush Green = new SolidColorBrush(Color.FromRgb(0x3D, 0xD6, 0x8C));
+    static readonly Brush Amber = new SolidColorBrush(Color.FromRgb(0xF5, 0xA5, 0x24));
+    static readonly Brush Ink = new SolidColorBrush(Color.FromRgb(0x04, 0x13, 0x1A));
+    static readonly string[] Modes = { "Fast", "Compatible" };
+    const int Port = 8554;
 
     readonly Settings settings = Settings.Load();
     readonly Streamer streamer = new();
@@ -46,7 +51,8 @@ public partial class MainWindow : Window
         RateCombo.SelectedItem = settings.BitrateMbps;
         if (RateCombo.SelectedIndex < 0) RateCombo.SelectedItem = 12;
         AudioSwitch.IsChecked = settings.Audio;
-        (settings.Internet ? FriendsRadio : MeRadio).IsChecked = true;
+        ModeCombo.ItemsSource = new[] { "Fast  ·  GPU zero-copy", "Compatible  ·  NV12 like OBS" };
+        ModeCombo.SelectedIndex = Math.Max(0, Array.IndexOf(Modes, settings.Mode));
 
         streamer.FpsChanged += fps => Dispatcher.InvokeAsync(() => FpsText.Text = fps.ToString("0"));
         streamer.Died += msg => Dispatcher.InvokeAsync(() => OnDied(msg));
@@ -78,7 +84,7 @@ public partial class MainWindow : Window
             "h264_qsv" => "INTEL QUICKSYNC",
             _ => "CPU x264",
         };
-        await UpdateLink();
+        await SetupNetwork();
         timer.Tick += async (_, _) => await Poll();
         timer.Start();
     }
@@ -88,6 +94,7 @@ public partial class MainWindow : Window
         timer.Stop();
         SaveUi();
         streamer.Dispose();
+        Task.Run(() => Upnp.Unmap(Port)).Wait(3000);   // close the router port again
     }
 
     // ---------- actions ----------
@@ -117,15 +124,6 @@ public partial class MainWindow : Window
         _ = Refresh();
     }
 
-    async void Who_Checked(object sender, RoutedEventArgs e)
-    {
-        if (!IsLoaded) return;
-        settings.Internet = FriendsRadio.IsChecked == true;
-        if (settings.Internet && !settings.FirewallRuleAdded) settings.FirewallRuleAdded = AddFirewallRule();
-        settings.Save();
-        await UpdateLink();
-    }
-
     void Copy_Click(object sender, RoutedEventArgs e) => CopyLink();
     void Refresh_Click(object sender, RoutedEventArgs e) => RefreshSources();
     void Min_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
@@ -148,6 +146,7 @@ public partial class MainWindow : Window
         settings.Fps = FpsCombo.SelectedItem as int? ?? 60;
         settings.BitrateMbps = RateCombo.SelectedItem as int? ?? 12;
         settings.Audio = AudioSwitch.IsChecked == true;
+        settings.Mode = Modes[Math.Max(0, ModeCombo.SelectedIndex)];
         settings.Save();
     }
 
@@ -159,24 +158,53 @@ public partial class MainWindow : Window
         CopyBtn.Content = "Copy";
     }
 
-    async Task UpdateLink()
+    /// Public-IP link + automatic router port opening, with a plain-language verdict on whether friends can connect.
+    async Task SetupNetwork()
     {
-        string host = LanIp();
-        if (settings.Internet)
+        SetNet("Checking your network…", HintGray);
+        string lan = LanIp();
+        var publicIp = http.GetStringAsync("https://api.ipify.org");
+        string? routerIp = await Task.Run(() => Upnp.Map(Port, lan));
+        string pub;
+        try { pub = (await publicIp).Trim(); }
+        catch
         {
-            try { host = (await http.GetStringAsync("https://api.ipify.org")).Trim(); }
-            catch { ShowError("Couldn't look up your public IP - check your internet connection."); return; }
-            hint = "Friends: forward TCP port 8554 on your router to this PC. Everyone needs 'Allow Untrusted URLs' on in VRChat; " +
-                   "Public instances also need the world to allow your address. Your own PC may need the 'Just me' link if your router has no NAT loopback.";
+            SetNet("Can't reach the internet - check your connection, then restart the app.", Red);
+            return;
         }
-        else
-        {
-            hint = "Works on this PC and your home network. In VRChat turn on 'Allow Untrusted URLs', then paste the link into an AVPro video player.";
-        }
-        link = $"rtspt://{host}:8554/{settings.StreamPath}";
+
+        link = $"rtspt://{pub}:{Port}/{settings.StreamPath}";
         LinkBox.Text = link;
+        hint = "Everyone watching needs 'Allow Untrusted URLs' on in VRChat. Paste the link into an AVPro video player. " +
+               "Public instances only play it if the world allows your address.";
         Hint.Foreground = HintGray;
         Hint.Text = hint;
+
+        if (!settings.FirewallRuleAdded) { settings.FirewallRuleAdded = AddFirewallRule(); settings.Save(); }
+
+        if (routerIp == null)
+            SetNet($"Couldn't open the port automatically (UPnP is off on your router). Forward TCP {Port} to {lan} in your router settings.", Amber);
+        else if (routerIp != pub)
+            SetNet($"Your router's internet address ({routerIp}) isn't your public one ({pub}): your ISP uses CGNAT or you have two routers. " +
+                   "Friends can't reach you directly - ask your ISP for a public IP.", Red);
+        else if (!await CanReach(pub, Port))
+            SetNet("Port open, so friends can connect - but your router can't loop back, so your own VRChat may not play this link.", Amber);
+        else
+            SetNet($"Ready for friends - port {Port} opened on your router automatically.", Green);
+    }
+
+    void SetNet(string text, Brush color)
+    {
+        NetText.Text = text;
+        NetDot.Fill = color;
+    }
+
+    static async Task<bool> CanReach(string host, int port)
+    {
+        using var tcp = new TcpClient();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        try { await tcp.ConnectAsync(host, port, cts.Token); return true; }
+        catch { return false; }
     }
 
     async Task Refresh()
@@ -226,7 +254,7 @@ public partial class MainWindow : Window
             "down" => ("SERVER OFFLINE", Color.FromRgb(0xE5, 0x48, 0x4D), false),
             "ready" => ("READY", Color.FromRgb(0x3D, 0xD6, 0x8C), false),
             "connecting" => ("CONNECTING", Color.FromRgb(0xF5, 0xA5, 0x24), true),
-            _ => ("LIVE", Color.FromRgb(0xFF, 0x4F, 0xA3), true),
+            _ => ("LIVE", Color.FromRgb(0x22, 0xE1, 0xFF), true),
         };
         StatusText.Text = text;
         Dot.Fill = new SolidColorBrush(color);
@@ -235,6 +263,7 @@ public partial class MainWindow : Window
         bool active = streamer.Live;
         GoBtn.Content = active ? "END STREAM" : "GO LIVE";
         GoBtn.Background = active ? Red : goBrush;
+        GoBtn.Foreground = active ? Brushes.White : Ink;   // dark text keeps contrast on the bright cyan
         GoBtn.IsEnabled = s != "down";
         SettingsPanel.IsEnabled = !active;
     }

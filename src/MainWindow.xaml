@@ -4,16 +4,16 @@
         Title="VRC Stream" Width="476" SizeToContent="Height"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         ResizeMode="NoResize" WindowStartupLocation="CenterScreen"
-        FontFamily="Segoe UI Variable Display, Segoe UI" Foreground="#ECECF4"
+        FontFamily="Segoe UI Variable Display, Segoe UI" Foreground="#E8F4F8"
         UseLayoutRounding="True">
 
   <Window.Resources>
     <LinearGradientBrush x:Key="Accent" StartPoint="0,0" EndPoint="1,1">
-      <GradientStop Color="#7C5CFF" Offset="0"/>
-      <GradientStop Color="#FF4FA3" Offset="1"/>
+      <GradientStop Color="#22E1FF" Offset="0"/>
+      <GradientStop Color="#1E7BFF" Offset="1"/>
     </LinearGradientBrush>
-    <SolidColorBrush x:Key="Card" Color="#181822"/>
-    <SolidColorBrush x:Key="Line" Color="#26263A"/>
+    <SolidColorBrush x:Key="Card" Color="#141C24"/>
+    <SolidColorBrush x:Key="Line" Color="#22303C"/>
 
     <Style x:Key="Btn" TargetType="Button">
       <Setter Property="Foreground" Value="White"/>
@@ -38,14 +38,14 @@
 
     <Style x:Key="Chrome" TargetType="Button" BasedOn="{StaticResource Btn}">
       <Setter Property="Background" Value="Transparent"/>
-      <Setter Property="Foreground" Value="#8A8AA0"/>
+      <Setter Property="Foreground" Value="#84A0B0"/>
       <Setter Property="Width" Value="32"/>
       <Setter Property="Height" Value="28"/>
       <Setter Property="FontSize" Value="12"/>
     </Style>
 
     <Style x:Key="Label" TargetType="TextBlock">
-      <Setter Property="Foreground" Value="#76768E"/>
+      <Setter Property="Foreground" Value="#6C8798"/>
       <Setter Property="FontSize" Value="11"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="Margin" Value="2,16,0,7"/>
@@ -58,7 +58,7 @@
 
     <!-- dark combobox -->
     <Style TargetType="ComboBox">
-      <Setter Property="Foreground" Value="#ECECF4"/>
+      <Setter Property="Foreground" Value="#E8F4F8"/>
       <Setter Property="FontSize" Value="13"/>
       <Setter Property="Height" Value="40"/>
       <Setter Property="Cursor" Value="Hand"/>
@@ -71,13 +71,13 @@
                             IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
                 <ToggleButton.Template>
                   <ControlTemplate TargetType="ToggleButton">
-                    <Border x:Name="b" Background="#181822" CornerRadius="11" BorderBrush="#26263A" BorderThickness="1">
+                    <Border x:Name="b" Background="#141C24" CornerRadius="11" BorderBrush="#22303C" BorderThickness="1">
                       <Path HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,14,0"
-                            Data="M0,0 L4,4 L8,0" Stroke="#8A8AA0" StrokeThickness="1.6"/>
+                            Data="M0,0 L4,4 L8,0" Stroke="#84A0B0" StrokeThickness="1.6"/>
                     </Border>
                     <ControlTemplate.Triggers>
-                      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#3C3C5A"/></Trigger>
-                      <Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#7C5CFF"/></Trigger>
+                      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#35506A"/></Trigger>
+                      <Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#22E1FF"/></Trigger>
                     </ControlTemplate.Triggers>
                   </ControlTemplate>
                 </ToggleButton.Template>
@@ -88,7 +88,7 @@
                                 ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"/>
               <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade"
                      IsOpen="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}}">
-                <Border Background="#1C1C28" BorderBrush="#2E2E44" BorderThickness="1" CornerRadius="11"
+                <Border Background="#19232D" BorderBrush="#2A3A48" BorderThickness="1" CornerRadius="11"
                         Margin="0,6,0,0" Padding="5" MaxHeight="320"
                         MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}">
                   <ScrollViewer VerticalScrollBarVisibility="Auto">
@@ -103,7 +103,7 @@
     </Style>
 
     <Style TargetType="ComboBoxItem">
-      <Setter Property="Foreground" Value="#ECECF4"/>
+      <Setter Property="Foreground" Value="#E8F4F8"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Template">
         <Setter.Value>
@@ -112,7 +112,7 @@
               <ContentPresenter/>
             </Border>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="b" Property="Background" Value="#2A2A3C"/></Trigger>
+              <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="b" Property="Background" Value="#233140"/></Trigger>
               <Trigger Property="IsSelected" Value="True"><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -127,7 +127,7 @@
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="CheckBox">
-            <Border x:Name="track" Width="42" Height="24" CornerRadius="12" Background="#2A2A3C">
+            <Border x:Name="track" Width="42" Height="24" CornerRadius="12" Background="#233140">
               <Ellipse x:Name="knob" Width="18" Height="18" Fill="White" HorizontalAlignment="Left" Margin="3,0"/>
             </Border>
             <ControlTemplate.Triggers>
@@ -143,7 +143,7 @@
 
     <!-- segmented control -->
     <Style x:Key="Seg" TargetType="RadioButton">
-      <Setter Property="Foreground" Value="#9A9AB2"/>
+      <Setter Property="Foreground" Value="#93ACBA"/>
       <Setter Property="FontSize" Value="12.5"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="Cursor" Value="Hand"/>
@@ -156,8 +156,8 @@
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="b" Property="Background" Value="#2A2A3C"/>
-                <Setter Property="Foreground" Value="#ECECF4"/>
+                <Setter TargetName="b" Property="Background" Value="#233140"/>
+                <Setter Property="Foreground" Value="#E8F4F8"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -166,7 +166,7 @@
     </Style>
   </Window.Resources>
 
-  <Border Margin="18" CornerRadius="20" Background="#121218" BorderBrush="{StaticResource Line}" BorderThickness="1">
+  <Border Margin="18" CornerRadius="20" Background="#0D1117" BorderBrush="{StaticResource Line}" BorderThickness="1">
     <Border.Effect><DropShadowEffect BlurRadius="28" ShadowDepth="0" Opacity="0.6"/></Border.Effect>
     <StackPanel Margin="22,12,22,22">
 
@@ -184,14 +184,14 @@
 
       <!-- status + encoder -->
       <Grid>
-        <Border HorizontalAlignment="Left" CornerRadius="20" Background="#1C1C28" Padding="12,6">
+        <Border HorizontalAlignment="Left" CornerRadius="20" Background="#19232D" Padding="12,6">
           <StackPanel Orientation="Horizontal">
-            <Ellipse x:Name="Dot" Width="8" Height="8" Fill="#5A5A70" Margin="0,0,8,0" VerticalAlignment="Center"/>
+            <Ellipse x:Name="Dot" Width="8" Height="8" Fill="#4A6070" Margin="0,0,8,0" VerticalAlignment="Center"/>
             <TextBlock x:Name="StatusText" Text="STARTING" FontSize="11" FontWeight="Bold"/>
           </StackPanel>
         </Border>
         <Border HorizontalAlignment="Right" CornerRadius="20" BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="12,5">
-          <TextBlock x:Name="EncoderChip" Text="&#x2026;" FontSize="11" FontWeight="Bold" Foreground="#9A9AB2"/>
+          <TextBlock x:Name="EncoderChip" Text="&#x2026;" FontSize="11" FontWeight="Bold" Foreground="#93ACBA"/>
         </Border>
       </Grid>
 
@@ -226,7 +226,7 @@
         <Grid>
           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="8"/><ColumnDefinition Width="40"/></Grid.ColumnDefinitions>
           <ComboBox x:Name="SourceCombo"/>
-          <Button Grid.Column="2" Style="{StaticResource Btn}" Background="{StaticResource Card}" Foreground="#9A9AB2"
+          <Button Grid.Column="2" Style="{StaticResource Btn}" Background="{StaticResource Card}" Foreground="#93ACBA"
                   FontSize="15" Content="&#x21BB;" ToolTip="Refresh sources" Click="Refresh_Click"/>
         </Grid>
 
@@ -244,38 +244,41 @@
           <Grid>
             <StackPanel VerticalAlignment="Center">
               <TextBlock Text="Share PC audio" FontSize="13" FontWeight="SemiBold"/>
-              <TextBlock Text="Whatever you hear goes into the stream" FontSize="11" Foreground="#76768E" Margin="0,2,0,0"/>
+              <TextBlock Text="Whatever you hear goes into the stream" FontSize="11" Foreground="#6C8798" Margin="0,2,0,0"/>
             </StackPanel>
             <CheckBox x:Name="AudioSwitch" Style="{StaticResource Switch}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
           </Grid>
         </Border>
 
-        <TextBlock Style="{StaticResource Label}" Text="WHO'S WATCHING"/>
-        <Border CornerRadius="12" Background="{StaticResource Card}" Padding="4">
-          <UniformGrid Columns="2">
-            <RadioButton x:Name="MeRadio" Style="{StaticResource Seg}" GroupName="Who" Content="Just me" Checked="Who_Checked"/>
-            <RadioButton x:Name="FriendsRadio" Style="{StaticResource Seg}" GroupName="Who" Content="Friends (internet)" Checked="Who_Checked"/>
-          </UniformGrid>
-        </Border>
+        <TextBlock Style="{StaticResource Label}" Text="ENCODING"/>
+        <ComboBox x:Name="ModeCombo" ToolTip="Fast: lowest latency and CPU use. Compatible: same format as OBS - use it if VRChat says invalid format or colours look off."/>
       </StackPanel>
 
       <!-- link -->
-      <TextBlock Style="{StaticResource Label}" Text="VRCHAT LINK"/>
+      <TextBlock Style="{StaticResource Label}" Text="VRCHAT LINK  ·  SHARE WITH FRIENDS"/>
       <Border CornerRadius="14" Background="{StaticResource Card}" Padding="6">
         <Grid>
           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <TextBox x:Name="LinkBox" IsReadOnly="True" Background="Transparent" BorderThickness="0"
-                   Foreground="#CFCFE6" CaretBrush="#CFCFE6" FontFamily="Cascadia Mono, Consolas" FontSize="12"
+                   Foreground="#CDE7F2" CaretBrush="#CDE7F2" FontFamily="Cascadia Mono, Consolas" FontSize="12"
                    VerticalAlignment="Center" Margin="8,0"/>
-          <Button x:Name="CopyBtn" Grid.Column="1" Style="{StaticResource Btn}" Background="#2A2A3C"
+          <Button x:Name="CopyBtn" Grid.Column="1" Style="{StaticResource Btn}" Background="#233140"
                   Padding="16,9" Content="Copy" FontWeight="SemiBold" Click="Copy_Click"/>
         </Grid>
       </Border>
 
-      <Button x:Name="GoBtn" Style="{StaticResource Btn}" Margin="0,18,0,0" Height="54"
-              FontSize="15" FontWeight="Bold" Content="GO LIVE" Background="{StaticResource Accent}" Click="Go_Click"/>
+      <Border CornerRadius="12" BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="12,9" Margin="0,8,0,0">
+        <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+          <Ellipse x:Name="NetDot" Width="8" Height="8" Fill="#5E7686" Margin="0,5,10,0" VerticalAlignment="Top"/>
+          <TextBlock x:Name="NetText" Grid.Column="1" FontSize="11.5" TextWrapping="Wrap" Foreground="#B9CED8" LineHeight="17"/>
+        </Grid>
+      </Border>
 
-      <TextBlock x:Name="Hint" Margin="2,14,0,0" FontSize="11" Foreground="#66667E" TextWrapping="Wrap" LineHeight="17"/>
+      <Button x:Name="GoBtn" Style="{StaticResource Btn}" Margin="0,18,0,0" Height="54"
+              FontSize="15" FontWeight="Bold" Content="GO LIVE" Foreground="#04131A" Background="{StaticResource Accent}" Click="Go_Click"/>
+
+      <TextBlock x:Name="Hint" Margin="2,14,0,0" FontSize="11" Foreground="#5E7686" TextWrapping="Wrap" LineHeight="17"/>
     </StackPanel>
   </Border>
 </Window>

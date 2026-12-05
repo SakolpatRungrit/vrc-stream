@@ -10,11 +10,20 @@ Share your screen (or one window) plus PC audio into VRChat as a low-latency `rt
 
 ## Use
 
-1. Unzip `VRCStream.zip` anywhere and run `VRCStream.exe`.
+1. Unzip `VRCStream.zip` anywhere and run `VRCStream.exe`. On first launch, allow the one admin prompt; it adds the firewall rule.
 2. Pick a source and quality, then press **GO LIVE**. The link is copied automatically.
-3. In VRChat, turn on **Allow Untrusted URLs** and paste the link into an **AVPro** video player.
+3. Everyone watching turns on **Allow Untrusted URLs** in VRChat, then pastes the link into an **AVPro** video player.
 
-**Friends (internet):** forward TCP port 8554 on your router to this PC. The app adds the Windows Firewall rule after one admin prompt. In Public and Group Public instances, a link from your own server only plays if the world's creator has allowlisted your domain.
+The app opens port 8554 on your router automatically (UPnP) and shows whether friends can reach you:
+
+- **Green:** ready.
+- **Amber, "UPnP is off":** forward TCP 8554 to your PC yourself.
+- **Amber, "can't loop back":** friends can watch, but your own VRChat may not play the link.
+- **Red, "CGNAT":** your ISP doesn't give you a public IP, so direct links can't work from outside.
+
+**Encoding:** **Fast** sends GPU frames straight into NVENC/AMF. **Compatible** converts to NV12 like OBS does; use it if VRChat says *invalid format* or the colours look off.
+
+Public and Group Public instances only play the link if the world's creator has allowlisted your address.
 
 Settings and `ffmpeg.log` are stored in `%AppData%\VRCStream`.
 
