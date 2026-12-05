@@ -17,6 +17,8 @@ public class Settings
     public int BitrateMbps { get; set; } = 12;
     public bool Audio { get; set; } = true;
     public string Mode { get; set; } = "Fast";   // Fast | Compatible
+    public string PublicHost { get; set; } = "";   // e.g. a 3BB DDNS domain; empty = detect public IP
+    public int PublicPort { get; set; } = 8554;
     public bool FirewallRuleAdded { get; set; }
     public string Encoder { get; set; } = "";
     public string StreamKey { get; set; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(5)).ToLowerInvariant();

@@ -21,7 +21,8 @@ public partial class MainWindow : Window
     static readonly Brush Amber = new SolidColorBrush(Color.FromRgb(0xF5, 0xA5, 0x24));
     static readonly Brush Ink = new SolidColorBrush(Color.FromRgb(0x04, 0x13, 0x1A));
     static readonly string[] Modes = { "Fast", "Compatible" };
-    const int Port = 8554;
+    const int Port = 8554;   // MediaMTX on this PC
+    int mappedPort;           // router port we opened via UPnP
 
     readonly Settings settings = Settings.Load();
     readonly Streamer streamer = new();
@@ -52,6 +53,8 @@ public partial class MainWindow : Window
         AudioSwitch.IsChecked = settings.Audio;
         ModeCombo.ItemsSource = new[] { "Fast  ·  GPU zero-copy", "Compatible  ·  NV12 like OBS" };
         ModeCombo.SelectedIndex = Math.Max(0, Array.IndexOf(Modes, settings.Mode));
+        HostBox.Text = settings.PublicHost;
+        PortBox.Text = settings.PublicPort.ToString();
 
         streamer.FpsChanged += fps => Dispatcher.InvokeAsync(() => FpsText.Text = fps.ToString("0"));
         streamer.Died += msg => Dispatcher.InvokeAsync(() => OnDied(msg));
@@ -93,7 +96,7 @@ public partial class MainWindow : Window
         timer.Stop();
         SaveUi();
         streamer.Dispose();
-        Task.Run(() => Upnp.Unmap(Port)).Wait(3000);   // close the router port again
+        if (mappedPort != 0) Task.Run(() => Upnp.Unmap(mappedPort)).Wait(3000);   // close the router port again
     }
 
     // ---------- actions ----------
@@ -162,18 +165,22 @@ public partial class MainWindow : Window
     {
         SetNet("Checking your network…", HintGray);
         string lan = LanIp();
-        var publicIp = http.GetStringAsync("https://api.ipify.org");
+        int ext = settings.PublicPort is > 0 and < 65536 ? settings.PublicPort : Port;
+        bool custom = settings.PublicHost != "";
+
+        if (mappedPort != 0 && mappedPort != ext) { int old = mappedPort; await Task.Run(() => Upnp.Unmap(old)); }
         string why = "";
-        string? routerIp = await Task.Run(() => Upnp.Map(Port, lan, out why));
-        string pub;
-        try { pub = (await publicIp).Trim(); }
-        catch
+        string? routerIp = await Task.Run(() => Upnp.Map(ext, Port, lan, out why));
+        if (routerIp != null) mappedPort = ext;
+
+        string host = settings.PublicHost;
+        if (!custom)
         {
-            SetNet("Can't reach the internet - check your connection, then restart the app.", Red);
-            return;
+            try { host = (await http.GetStringAsync("https://api.ipify.org")).Trim(); }
+            catch { SetNet("Can't reach the internet - check your connection, then restart the app.", Red); return; }
         }
 
-        link = $"rtspt://{pub}:{Port}/{settings.StreamPath}";
+        link = $"rtspt://{host}:{ext}/{settings.StreamPath}";
         LinkBox.Text = link;
         hint = "Everyone watching needs 'Allow Untrusted URLs' on in VRChat. Paste the link into an AVPro video player. " +
                "Public instances only play it if the world allows your address.";
@@ -183,14 +190,30 @@ public partial class MainWindow : Window
         if (!settings.FirewallRuleAdded) { settings.FirewallRuleAdded = AddFirewallRule(); settings.Save(); }
 
         if (routerIp == null)
-            SetNet($"Couldn't open the port automatically ({why}). Or forward TCP {Port} to {lan} in your router settings.", Amber);
-        else if (routerIp != pub)
-            SetNet($"Your router's internet address ({routerIp}) isn't your public one ({pub}): your ISP uses CGNAT or you have two routers. " +
-                   "Friends can't reach you directly - ask your ISP for a public IP.", Red);
-        else if (!await CanReach(pub, Port))
-            SetNet("Port open, so friends can connect - but your router can't loop back, so your own VRChat may not play this link.", Amber);
+            SetNet($"Couldn't open the port automatically ({why}). In your router, forward TCP {ext} to {lan} port {Port}.", Amber);
+        else if (!custom && routerIp != host)
+            SetNet($"Your ISP uses CGNAT (router {routerIp}, internet sees {host}), so this address can't be reached from outside. " +
+                   "Use your ISP's DDNS port service (e.g. 3BB DDNS) and enter its address and port below.", Red);
+        else if (await CanReach(host, ext))
+            SetNet($"Ready for friends - port {ext} forwards to this PC.", Green);
+        else if (custom)
+            SetNet($"Router forwards {ext} to this PC. Make sure port {ext} is switched on in your DDNS service, then have a friend test the link " +
+                   "(your own PC often can't test it from inside).", Amber);
         else
-            SetNet($"Ready for friends - port {Port} opened on your router automatically.", Green);
+            SetNet("Port open, so friends can connect - but your router can't loop back, so your own VRChat may not play this link.", Amber);
+    }
+
+    async void Net_LostFocus(object sender, RoutedEventArgs e)
+    {
+        var host = HostBox.Text.Trim().Split("://")[^1].Trim('/');   // tolerate a pasted URL
+        if (!int.TryParse(PortBox.Text.Trim(), out int port) || port is < 1 or > 65535) port = Port;
+        HostBox.Text = host;
+        PortBox.Text = port.ToString();
+        if (host == settings.PublicHost && port == settings.PublicPort) return;
+        settings.PublicHost = host;
+        settings.PublicPort = port;
+        settings.Save();
+        await SetupNetwork();
     }
 
     void SetNet(string text, Brush color)

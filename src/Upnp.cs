@@ -3,8 +3,8 @@ namespace VRCStream;
 /// Opens a router port through Windows' built-in UPnP client (HNetCfg.NATUPnP). No extra dependency.
 public static class Upnp
 {
-    /// Maps TCP port -> lanIp:port. Returns the router's external IP, or null with the reason in `why`.
-    public static string? Map(int port, string lanIp, out string why)
+    /// Maps router TCP externalPort -> lanIp:internalPort. Returns the router's external IP, or null with the reason in `why`.
+    public static string? Map(int externalPort, int internalPort, string lanIp, out string why)
     {
         why = "no UPnP router answered - check the network is set to Private in Windows";
         for (int attempt = 0; attempt < 4; attempt++)
@@ -15,8 +15,8 @@ public static class Upnp
                 dynamic? maps = Collection();
                 if (maps != null)
                 {
-                    try { maps.Remove(port, "TCP"); } catch { }   // stale mapping, maybe to an old LAN IP
-                    dynamic m = maps.Add(port, "TCP", port, lanIp, true, "VRC Stream");
+                    try { maps.Remove(externalPort, "TCP"); } catch { }   // stale mapping, maybe to an old LAN IP
+                    dynamic m = maps.Add(externalPort, "TCP", internalPort, lanIp, true, "VRC Stream");
                     return (string)m.ExternalIPAddress;
                 }
             }
