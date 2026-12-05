@@ -29,8 +29,7 @@ public partial class MainWindow : Window
 
     string encoder = "", link = "", hint = "", state = "";
     long lastBytes;
-    bool polling, retriedOnCpu;
-    CaptureSource? liveSource;
+    bool polling;
 
     public MainWindow()
     {
@@ -50,7 +49,7 @@ public partial class MainWindow : Window
         (settings.Internet ? FriendsRadio : MeRadio).IsChecked = true;
 
         streamer.FpsChanged += fps => Dispatcher.InvokeAsync(() => FpsText.Text = fps.ToString("0"));
-        streamer.Died += (msg, quickGpuFail) => Dispatcher.InvokeAsync(() => OnDied(msg, quickGpuFail));
+        streamer.Died += msg => Dispatcher.InvokeAsync(() => OnDied(msg));
 
         Loaded += OnLoaded;
         Closing += OnClosing;
@@ -106,23 +105,14 @@ public partial class MainWindow : Window
         SaveUi();
         Hint.Foreground = HintGray;
         Hint.Text = hint;
-        retriedOnCpu = false;
-        liveSource = src;
         try { streamer.Start(src, settings, encoder); }
         catch (Exception ex) { ShowError(ex.Message); return; }
         CopyLink();
         await Refresh();
     }
 
-    void OnDied(string msg, bool quickGpuFail)
+    void OnDied(string msg)
     {
-        // e.g. laptops where the capture GPU isn't the encoding GPU: retry once with frames copied through RAM
-        if (quickGpuFail && !retriedOnCpu && liveSource != null)
-        {
-            retriedOnCpu = true;
-            try { streamer.Start(liveSource, settings, encoder, cpuUpload: true); return; }
-            catch (Exception ex) { msg = ex.Message; }
-        }
         ShowError($"Stream stopped: {msg}\nDetails: {Streamer.LogPath}");
         _ = Refresh();
     }

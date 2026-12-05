@@ -52,12 +52,10 @@ public sealed class Streamer : IDisposable
     StreamWriter? log;
     volatile bool stopping;
     string lastError = "";
-    DateTime started;
-    bool gpuPath;
 
     public event Action<double>? FpsChanged;
-    /// Raised when FFmpeg exits on its own. Bool = it died within seconds on the GPU path (worth retrying with cpuUpload).
-    public event Action<string, bool>? Died;
+    /// Raised when FFmpeg exits on its own.
+    public event Action<string>? Died;
 
     public bool Live => ff is { HasExited: false };
     public static string LogPath => Path.Combine(Settings.Dir, "ffmpeg.log");
@@ -99,14 +97,13 @@ public sealed class Streamer : IDisposable
         return "libx264";
     }
 
-    public void Start(CaptureSource src, Settings s, string enc, bool cpuUpload = false)
+    public void Start(CaptureSource src, Settings s, string enc)
     {
         Stop();
         lastError = "";
-        gpuPath = !cpuUpload && enc is "h264_nvenc" or "h264_amf";
 
         var args = new StringBuilder("-hide_banner -nostdin -loglevel warning -stats -stats_period 1 ");
-        var graph = VideoChain(src, s, gpuPath) + "[v]";
+        var graph = VideoChain(src, s) + "[v]";
 
         if (s.Audio)
         {
@@ -122,7 +119,7 @@ public sealed class Streamer : IDisposable
         args.Append(EncoderArgs(enc, s));
         args.Append($" -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:8554/{s.StreamPath}");
 
-        log = new StreamWriter(LogPath, append: cpuUpload) { AutoFlush = true };   // keep the GPU attempt's log when retrying
+        log = new StreamWriter(LogPath) { AutoFlush = true };
         log.WriteLine($"ffmpeg {args}");
 
         var proc = new Process
@@ -141,14 +138,12 @@ public sealed class Streamer : IDisposable
         {
             if (stopping || !ReferenceEquals(proc, ff)) return;
             StopAudio();
-            bool quick = gpuPath && DateTime.UtcNow - started < TimeSpan.FromSeconds(5);
-            Died?.Invoke(lastError == "" ? "the capture source closed or ffmpeg exited" : lastError, quick);
+            Died?.Invoke(lastError == "" ? "the capture source closed or ffmpeg exited" : lastError);
         };
 
         try { proc.Start(); }
         catch { StopAudio(); proc.Dispose(); throw; }
         ff = proc;
-        started = DateTime.UtcNow;
         proc.BeginErrorReadLine();
 
         if (cap != null)
@@ -168,7 +163,7 @@ public sealed class Streamer : IDisposable
         }
     }
 
-    static string VideoChain(CaptureSource src, Settings s, bool gpuPath)
+    static string VideoChain(CaptureSource src, Settings s)
     {
         var size = s.Resolution switch
         {
@@ -180,20 +175,21 @@ public sealed class Streamer : IDisposable
         var target = src.IsWindow ? $"hwnd={src.Handle.ToInt64()}" : $"hmonitor={src.Handle.ToInt64()}";
         var v = $"gfxcapture={target}:{size}:resize_mode=scale_aspect:scale_mode=bicubic:max_framerate={s.Fps}:capture_cursor=1" +
                 $",setpts={Wallclock},fps={s.Fps}";
-        // NVENC/AMF read the GPU frames directly; QSV, x264 and the fallback need them in system memory.
-        if (!gpuPath) v += ",hwdownload,format=bgra";
-        return v;
+        // VRChat's player (Media Foundation) only decodes NV12 4:2:0; RGB frames fed to NVENC come out 4:4:4/RGB-tagged.
+        // shortcut: BGRA->NV12 runs on the CPU (~ms/frame); move to a GPU scaler (scale_d3d11) if CPU use matters.
+        return v + ",hwdownload,format=bgra,scale=out_color_matrix=bt709:out_range=tv,format=nv12";
     }
 
     static string EncoderArgs(string enc, Settings s)
     {
-        string b = $"{s.BitrateMbps}M", buf = $"{s.BitrateMbps * 500}k", gop = $"-g {s.Fps} -bf 0";
+        string b = $"{s.BitrateMbps}M", buf = $"{s.BitrateMbps * 500}k",
+               gop = $"-g {s.Fps} -bf 0 -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv";
         return enc switch
         {
             "h264_nvenc" => $"-c:v h264_nvenc -preset p5 -tune ull -rc cbr -b:v {b} -maxrate {b} -bufsize {buf} {gop} -zerolatency 1 -profile:v high",
             "h264_amf" => $"-c:v h264_amf -usage ultralowlatency -quality balanced -rc cbr -b:v {b} -maxrate {b} -bufsize {buf} {gop} -profile:v high",
-            "h264_qsv" => $"-c:v h264_qsv -preset veryfast -b:v {b} -maxrate {b} -bufsize {buf} {gop} -async_depth 1 -pix_fmt nv12",
-            _ => $"-c:v libx264 -preset veryfast -tune zerolatency -b:v {b} -maxrate {b} -bufsize {buf} {gop} -pix_fmt yuv420p -profile:v high",
+            "h264_qsv" => $"-c:v h264_qsv -preset veryfast -b:v {b} -maxrate {b} -bufsize {buf} {gop} -async_depth 1",
+            _ => $"-c:v libx264 -preset veryfast -tune zerolatency -b:v {b} -maxrate {b} -bufsize {buf} {gop} -profile:v high",
         };
     }
 
