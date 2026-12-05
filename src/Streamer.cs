@@ -1,0 +1,244 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Text.RegularExpressions;
+using NAudio.CoreAudioApi;
+using NAudio.Wave;
+
+namespace VRCStream;
+
+/// Runs MediaMTX (RTSP server) and one FFmpeg process:
+/// gfxcapture (GPU) -> NVENC/AMF (zero-copy) + WASAPI loopback audio -> rtsp://127.0.0.1:8554/live/key
+public sealed class Streamer : IDisposable
+{
+    static readonly string Tools = Path.Combine(AppContext.BaseDirectory, "tools");
+    static string FfmpegExe => Path.Combine(Tools, "ffmpeg.exe");
+    static readonly Regex FpsRx = new(@"fps=\s*([\d.]+)", RegexOptions.Compiled);
+
+    // Stamp audio and video with the same wall clock so they stay in sync.
+    const string Wallclock = "(RTCTIME-RTCSTART)/(TB*1000000)";
+
+    // Anyone may watch; only this PC may publish (app or OBS) or use the API.
+    const string MtxConfig = """
+        logLevel: warn
+        api: yes
+        apiAddress: 127.0.0.1:9997
+        rtsp: yes
+        rtmp: yes
+        hls: no
+        webrtc: no
+        srt: no
+        authInternalUsers:
+          - user: any
+            pass:
+            ips: []
+            permissions:
+              - action: read
+          - user: any
+            pass:
+            ips: ['127.0.0.1', '::1']
+            permissions:
+              - action: publish
+              - action: api
+        paths:
+          all_others:
+        """;
+
+    readonly object gate = new();
+    Process? mtx, ff;
+    WasapiLoopbackCapture? cap;
+    WasapiOut? silence;
+    StreamWriter? log;
+    volatile bool stopping;
+    string lastError = "";
+    DateTime started;
+    bool gpuPath;
+
+    public event Action<double>? FpsChanged;
+    /// Raised when FFmpeg exits on its own. Bool = it died within seconds on the GPU path (worth retrying with cpuUpload).
+    public event Action<string, bool>? Died;
+
+    public bool Live => ff is { HasExited: false };
+    public static string LogPath => Path.Combine(Settings.Dir, "ffmpeg.log");
+
+    public void StartServer()
+    {
+        foreach (var name in new[] { "ffmpeg", "mediamtx" })   // leftovers from a crashed session
+            foreach (var p in Process.GetProcessesByName(name))
+                try { if (p.MainModule?.FileName.StartsWith(Tools, StringComparison.OrdinalIgnoreCase) == true) p.Kill(); }
+                catch { }
+
+        Directory.CreateDirectory(Settings.Dir);
+        var cfg = Path.Combine(Settings.Dir, "mediamtx.yml");
+        File.WriteAllText(cfg, MtxConfig);
+        mtx = Process.Start(new ProcessStartInfo(Path.Combine(Tools, "mediamtx.exe"), $"\"{cfg}\"")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WorkingDirectory = Tools,
+        });
+    }
+
+    /// First hardware H.264 encoder that works on this PC, else x264.
+    public static string DetectEncoder()
+    {
+        foreach (var enc in new[] { "h264_nvenc", "h264_amf", "h264_qsv" })
+        {
+            using var p = Process.Start(new ProcessStartInfo(FfmpegExe,
+                $"-hide_banner -nostdin -loglevel error -f lavfi -i color=c=black:s=640x360:r=30 -frames:v 5 -c:v {enc} -f null -")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardError = true,
+            })!;
+            p.StandardError.ReadToEnd();
+            p.WaitForExit();
+            if (p.ExitCode == 0) return enc;
+        }
+        return "libx264";
+    }
+
+    public void Start(CaptureSource src, Settings s, string enc, bool cpuUpload = false)
+    {
+        Stop();
+        lastError = "";
+        gpuPath = !cpuUpload && enc is "h264_nvenc" or "h264_amf";
+
+        var args = new StringBuilder("-hide_banner -nostdin -loglevel warning -stats -stats_period 1 ");
+        var graph = VideoChain(src, s, gpuPath) + "[v]";
+
+        if (s.Audio)
+        {
+            cap = new WasapiLoopbackCapture();
+            var wf = cap.WaveFormat;   // shared-mode mix format, normally 32-bit float
+            var fmt = wf.BitsPerSample == 16 ? "s16le" : "f32le";
+            args.Append($"-thread_queue_size 1024 -f {fmt} -ar {wf.SampleRate} -ac {wf.Channels} -i pipe:0 ");
+            graph += $";[0:a]asetpts={Wallclock},aresample=async=1000:first_pts=0[a]";
+        }
+
+        args.Append($"-filter_complex {graph} -map [v] ");
+        if (s.Audio) args.Append("-map [a] -c:a aac -b:a 160k -ar 48000 -ac 2 ");
+        args.Append(EncoderArgs(enc, s));
+        args.Append($" -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:8554/{s.StreamPath}");
+
+        log = new StreamWriter(LogPath) { AutoFlush = true };
+        log.WriteLine($"ffmpeg {args}");
+
+        var proc = new Process
+        {
+            StartInfo = new ProcessStartInfo(FfmpegExe, args.ToString())
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardError = true,
+                RedirectStandardInput = s.Audio,
+            },
+            EnableRaisingEvents = true,
+        };
+        proc.ErrorDataReceived += OnLine;
+        proc.Exited += (_, _) =>
+        {
+            if (stopping || !ReferenceEquals(proc, ff)) return;
+            StopAudio();
+            bool quick = gpuPath && DateTime.UtcNow - started < TimeSpan.FromSeconds(5);
+            Died?.Invoke(lastError == "" ? "the capture source closed or ffmpeg exited" : lastError, quick);
+        };
+
+        try { proc.Start(); }
+        catch { StopAudio(); proc.Dispose(); throw; }
+        ff = proc;
+        started = DateTime.UtcNow;
+        proc.BeginErrorReadLine();
+
+        if (cap != null)
+        {
+            var stdin = proc.StandardInput.BaseStream;
+            cap.DataAvailable += (_, e) =>
+            {
+                try { stdin.Write(e.Buffer, 0, e.BytesRecorded); }
+                catch (IOException) { }
+                catch (ObjectDisposedException) { }
+            };
+            // WASAPI loopback goes quiet when nothing plays; playing silence keeps audio flowing so A/V stays in sync.
+            silence = new WasapiOut(AudioClientShareMode.Shared, 50);
+            silence.Init(new SilenceProvider(cap.WaveFormat));
+            silence.Play();
+            cap.StartRecording();
+        }
+    }
+
+    static string VideoChain(CaptureSource src, Settings s, bool gpuPath)
+    {
+        var size = s.Resolution switch
+        {
+            "720p" => "width=1280:height=720",
+            "1080p" => "width=1920:height=1080",
+            "1440p" => "width=2560:height=1440",
+            _ => "width=-2:height=-2",   // native, rounded to even for H.264
+        };
+        var target = src.IsWindow ? $"hwnd={src.Handle.ToInt64()}" : $"hmonitor={src.Handle.ToInt64()}";
+        var v = $"gfxcapture={target}:{size}:resize_mode=scale_aspect:scale_mode=bicubic:max_framerate={s.Fps}:capture_cursor=1" +
+                $",setpts={Wallclock},fps={s.Fps}";
+        // NVENC/AMF read the GPU frames directly; QSV, x264 and the fallback need them in system memory.
+        if (!gpuPath) v += ",hwdownload,format=bgra";
+        return v;
+    }
+
+    static string EncoderArgs(string enc, Settings s)
+    {
+        string b = $"{s.BitrateMbps}M", buf = $"{s.BitrateMbps * 500}k", gop = $"-g {s.Fps} -bf 0";
+        return enc switch
+        {
+            "h264_nvenc" => $"-c:v h264_nvenc -preset p5 -tune ull -rc cbr -b:v {b} -maxrate {b} -bufsize {buf} {gop} -zerolatency 1 -profile:v high",
+            "h264_amf" => $"-c:v h264_amf -usage ultralowlatency -quality balanced -rc cbr -b:v {b} -maxrate {b} -bufsize {buf} {gop} -profile:v high",
+            "h264_qsv" => $"-c:v h264_qsv -preset veryfast -b:v {b} -maxrate {b} -bufsize {buf} {gop} -async_depth 1 -pix_fmt nv12",
+            _ => $"-c:v libx264 -preset veryfast -tune zerolatency -b:v {b} -maxrate {b} -bufsize {buf} {gop} -pix_fmt yuv420p -profile:v high",
+        };
+    }
+
+    void OnLine(object sender, DataReceivedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(e.Data)) return;
+        var m = FpsRx.Match(e.Data);
+        if (m.Success && double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var fps))
+        {
+            FpsChanged?.Invoke(fps);
+            return;
+        }
+        lastError = e.Data.Trim();
+        lock (gate) log?.WriteLine(e.Data);
+    }
+
+    public void Stop()
+    {
+        stopping = true;
+        StopAudio();
+        if (ff != null)
+        {
+            try { if (!ff.HasExited) { ff.Kill(); ff.WaitForExit(2000); } } catch { }
+            ff.Dispose();
+            ff = null;
+        }
+        lock (gate) { log?.Dispose(); log = null; }
+        stopping = false;
+    }
+
+    void StopAudio()
+    {
+        lock (gate)
+        {
+            try { cap?.StopRecording(); } catch { }
+            cap?.Dispose(); cap = null;
+            try { silence?.Stop(); } catch { }
+            silence?.Dispose(); silence = null;
+        }
+    }
+
+    public void Dispose()
+    {
+        Stop();
+        try { if (mtx is { HasExited: false }) mtx.Kill(); } catch { }
+        mtx?.Dispose();
+    }
+}
