@@ -19,14 +19,17 @@ public sealed class AppAudioCapture : IWaveIn
     public event EventHandler<WaveInEventArgs>? DataAvailable;
     public event EventHandler<StoppedEventArgs>? RecordingStopped;
     // Process loopback has no mix format; Windows converts to whatever we ask for (AUTOCONVERTPCM).
-    public WaveFormat WaveFormat { get; set; } = WaveFormat.CreateIeeeFloatWaveFormat(48000, 2);
+    static readonly WaveFormat Format = WaveFormat.CreateIeeeFloatWaveFormat(48000, 2);
+    public WaveFormat WaveFormat { get => Format; set { } }   // fixed: the client is initialized with Format
 
     readonly AudioClient client;
-    readonly AutoResetEvent ready = new(false);
+    readonly AutoResetEvent ready;
     Thread? thread;
     volatile bool running;
 
-    AppAudioCapture(AudioClient client) => this.client = client;
+    // The process-loopback client can't be marshaled to the UI (STA) thread: every call to it
+    // must run on a worker (MTA) thread, or .NET throws "Specified cast is not valid".
+    AppAudioCapture(AudioClient client, AutoResetEvent ready) => (this.client, this.ready) = (client, ready);
 
     /// Apps that currently have an audio session on the default output, one entry per process name.
     public static List<AudioApp> Playing()
@@ -62,10 +65,22 @@ public sealed class AppAudioCapture : IWaveIn
 
     public static AppAudioCapture Create(int pid)
     {
-        // Activate from a worker (MTA) thread: the completion callback must not need the UI thread.
-        var task = Task.Run(() => Activate(pid));
-        if (!task.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException("Windows didn't start per-app audio capture.");
-        return new AppAudioCapture(task.Result);
+        var ready = new AutoResetEvent(false);
+        var task = Task.Run(() =>
+        {
+            var client = Activate(pid);
+            // LOOPBACK | EVENTCALLBACK | SRC_DEFAULT_QUALITY | AUTOCONVERTPCM
+            var flags = unchecked((AudioClientStreamFlags)0x880A0000);
+            client.Initialize(AudioClientShareMode.Shared, flags, 1_000_000, 0, Format, Guid.Empty);   // 100 ms buffer
+            client.SetEventHandle(ready.SafeWaitHandle.DangerousGetHandle());
+            return client;
+        });
+        try
+        {
+            if (!task.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException("Windows didn't start per-app audio capture.");
+            return new AppAudioCapture(task.Result, ready);
+        }
+        catch (AggregateException ex) { ready.Dispose(); throw ex.InnerException!; }
     }
 
     static AudioClient Activate(int pid)
@@ -98,11 +113,6 @@ public sealed class AppAudioCapture : IWaveIn
 
     public void StartRecording()
     {
-        // LOOPBACK | EVENTCALLBACK | SRC_DEFAULT_QUALITY | AUTOCONVERTPCM
-        var flags = unchecked((AudioClientStreamFlags)0x880A0000);
-        client.Initialize(AudioClientShareMode.Shared, flags, 1_000_000, 0, WaveFormat, Guid.Empty);   // 100 ms buffer
-        client.SetEventHandle(ready.SafeWaitHandle.DangerousGetHandle());
-        client.Start();
         running = true;
         thread = new Thread(CaptureLoop) { IsBackground = true, Priority = ThreadPriority.AboveNormal, Name = "app audio" };
         thread.Start();
@@ -113,6 +123,7 @@ public sealed class AppAudioCapture : IWaveIn
         Exception? error = null;
         try
         {
+            client.Start();
             var capture = client.AudioCaptureClient;
             int block = WaveFormat.BlockAlign;
             var buffer = new byte[WaveFormat.AverageBytesPerSecond];   // 1 s; packets are ~10 ms
@@ -131,6 +142,7 @@ public sealed class AppAudioCapture : IWaveIn
             }
         }
         catch (Exception ex) { error = ex; }
+        try { client.Stop(); } catch { }
         RecordingStopped?.Invoke(this, new StoppedEventArgs(error));
     }
 
@@ -138,13 +150,12 @@ public sealed class AppAudioCapture : IWaveIn
     {
         running = false;
         thread?.Join(500);
-        try { client.Stop(); } catch { }
     }
 
     public void Dispose()
     {
         StopRecording();
-        client.Dispose();
+        Task.Run(client.Dispose).Wait(1000);   // release on a worker thread too
         ready.Dispose();
     }
 
