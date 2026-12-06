@@ -3,7 +3,6 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
-using NAudio.CoreAudioApi;
 using NAudio.Wave;
 
 namespace VRCStream;
@@ -20,8 +19,10 @@ public sealed class Streamer : IDisposable
     const string Wallclock = "(RTCTIME-RTCSTART)/(TB*1000000)";
 
     // Anyone may watch; only this PC may publish (app or OBS) or use the API.
-    const string MtxConfig = """
-        logLevel: warn
+    static string MtxConfig => $"""
+        logLevel: info
+        logDestinations: [file]
+        logFile: '{Path.Combine(Settings.Dir, "mediamtx.log")}'
         api: yes
         apiAddress: 127.0.0.1:9997
         rtsp: yes
@@ -48,7 +49,7 @@ public sealed class Streamer : IDisposable
     readonly object gate = new();
     Process? mtx, ff;
     IWaveIn? cap;
-    WasapiOut? silence;
+    Timer? pad;   // writes silence when the capture goes quiet, so video never waits for audio
     StreamWriter? log;
     volatile bool stopping;
     string lastError = "";
@@ -71,6 +72,7 @@ public sealed class Streamer : IDisposable
         Directory.CreateDirectory(Settings.Dir);
         var cfg = Path.Combine(Settings.Dir, "mediamtx.yml");
         File.WriteAllText(cfg, MtxConfig);
+        File.Delete(Path.Combine(Settings.Dir, "mediamtx.log"));   // one session per log, so it never grows
         mtx = Process.Start(new ProcessStartInfo(Path.Combine(Tools, "mediamtx.exe"), $"\"{cfg}\"")
         {
             UseShellExecute = false,
@@ -153,20 +155,29 @@ public sealed class Streamer : IDisposable
         if (cap != null)
         {
             var stdin = proc.StandardInput.BaseStream;
-            cap.DataAvailable += (_, e) =>
+            long lastWrite = Environment.TickCount64;
+            void Write(byte[] data, int count)
             {
-                try { stdin.Write(e.Buffer, 0, e.BytesRecorded); }
-                catch (IOException) { }
-                catch (ObjectDisposedException) { }
-            };
-            // Whole-PC loopback goes quiet when nothing plays; playing silence keeps audio flowing so A/V stays in sync.
-            // (Per-app capture already delivers silence on its own.)
-            if (cap is WasapiLoopbackCapture)
-            {
-                silence = new WasapiOut(AudioClientShareMode.Shared, 50);
-                silence.Init(new SilenceProvider(cap.WaveFormat));
-                silence.Play();
+                lock (stdin)
+                {
+                    try { stdin.Write(data, 0, count); }
+                    catch (IOException) { }
+                    catch (ObjectDisposedException) { }
+                }
+                Volatile.Write(ref lastWrite, Environment.TickCount64);
             }
+            cap.DataAvailable += (_, e) => Write(e.Buffer, e.BytesRecorded);
+            cap.RecordingStopped += (_, e) =>
+            {
+                if (e.Exception != null) lock (gate) log?.WriteLine($"audio capture stopped: {e.Exception.Message}");
+            };
+            // FFmpeg only sends video while audio keeps coming. Loopback goes quiet when nothing plays, and stops for good
+            // if the output device changes (VRChat/SteamVR often switch it), so fill any gap > 40 ms with 20 ms of silence.
+            var silence = new byte[cap.WaveFormat.AverageBytesPerSecond / 50];   // zero bytes = silence in PCM and float
+            pad = new Timer(_ =>
+            {
+                if (Environment.TickCount64 - Volatile.Read(ref lastWrite) > 40) Write(silence, silence.Length);
+            }, null, 20, 20);
             cap.StartRecording();
         }
     }
@@ -236,8 +247,7 @@ public sealed class Streamer : IDisposable
         {
             try { cap?.StopRecording(); } catch { }
             cap?.Dispose(); cap = null;
-            try { silence?.Stop(); } catch { }
-            silence?.Dispose(); silence = null;
+            pad?.Dispose(); pad = null;
         }
     }
 
