@@ -4,7 +4,7 @@ Share your screen (or one window) plus PC audio into VRChat as a low-latency `rt
 
 - **Capture:** Windows Graphics Capture through FFmpeg `gfxcapture`. It grabs a monitor or a single window and scales on the GPU.
 - **Encode:** zero-copy NVENC on NVIDIA or AMF on AMD. QuickSync and x264 are used as fallbacks. The encoder is detected automatically.
-- **Audio:** WASAPI loopback, so whatever you hear goes into the stream. No virtual cable needed.
+- **Audio:** all PC audio, or **one app only** (and its helper processes) via Windows' per-app loopback (Windows 10 2004+). No virtual cable needed.
 - **Server:** a bundled MediaMTX. Viewers watch with `rtspt://`. Publishing is only allowed from this PC.
 - **OBS still works if you want it:** stream to `rtmp://localhost/live` with your stream key (the part after `live/` in the link).
 

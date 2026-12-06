@@ -54,7 +54,7 @@ public partial class MainWindow : Window
         if (FpsCombo.SelectedIndex < 0) FpsCombo.SelectedItem = 60;
         RateCombo.SelectedItem = settings.BitrateMbps;
         if (RateCombo.SelectedIndex < 0) RateCombo.SelectedItem = 8;
-        AudioSwitch.IsChecked = settings.Audio;
+        RefreshAudio();
         ModeCombo.ItemsSource = new[] { "Fast  ·  GPU zero-copy", "Compatible  ·  NV12 like OBS" };
         ModeCombo.SelectedIndex = Math.Max(0, Array.IndexOf(Modes, settings.Mode));
         HostBox.Text = settings.PublicHost;
@@ -115,9 +115,11 @@ public partial class MainWindow : Window
         if (SourceCombo.SelectedItem is not CaptureSource src) { ShowError("Pick something to share first."); return; }
 
         SaveUi();
+        int audioPid = settings.AudioApp switch { "" => -1, "*" => 0, var app => AppAudioCapture.FindPid(app) };
+        if (audioPid == 0 && settings.AudioApp != "*") { ShowError($"{AudioCombo.SelectedItem} isn't running - start it, or pick other audio."); return; }
         Hint.Foreground = HintGray;
         Hint.Text = hint;
-        try { streamer.Start(src, settings, encoder); }
+        try { streamer.Start(src, settings, encoder, audioPid); }
         catch (Exception ex) { ShowError(ex.Message); return; }
         CopyLink();
         await Refresh();
@@ -137,6 +139,22 @@ public partial class MainWindow : Window
 
     // ---------- helpers ----------
 
+    void RefreshAudio()
+    {
+        string keep = (AudioCombo.SelectedItem as AudioApp)?.Name ?? settings.AudioApp;
+        var list = new List<AudioApp> { new("", "Off"), new("*", "All PC audio") };
+        try { list.AddRange(AppAudioCapture.Playing()); } catch { }   // no output device
+        if (list.All(a => a.Name != keep)) list.Add(new(keep, keep));   // remembered app that is quiet right now
+        AudioCombo.ItemsSource = list;
+        AudioCombo.SelectedItem = list.First(a => a.Name == keep);
+    }
+
+    // Re-list apps each time the menu is opened by mouse, so newly playing apps show up.
+    void Audio_PreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (!AudioCombo.IsDropDownOpen) RefreshAudio();
+    }
+
     void RefreshSources()
     {
         var list = Sources.List(new WindowInteropHelper(this).Handle);
@@ -150,7 +168,7 @@ public partial class MainWindow : Window
         settings.Resolution = ResCombo.SelectedItem as string ?? "1080p";
         settings.Fps = FpsCombo.SelectedItem as int? ?? 60;
         settings.BitrateMbps = RateCombo.SelectedItem as int? ?? 8;
-        settings.Audio = AudioSwitch.IsChecked == true;
+        settings.AudioApp = (AudioCombo.SelectedItem as AudioApp)?.Name ?? "*";
         settings.Mode = Modes[Math.Max(0, ModeCombo.SelectedIndex)];
         settings.Save();
     }

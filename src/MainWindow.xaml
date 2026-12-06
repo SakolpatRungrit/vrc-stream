@@ -139,31 +139,6 @@
       <Setter Property="VerticalContentAlignment" Value="Center"/>
     </Style>
 
-    <!-- toggle switch -->
-    <Style x:Key="Switch" TargetType="CheckBox">
-      <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="CheckBox">
-            <Border x:Name="track" Width="42" Height="24" CornerRadius="12" Background="#233140">
-              <Ellipse x:Name="knob" Width="18" Height="18" Fill="White" HorizontalAlignment="Left" Margin="3,0"/>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="track" Property="Background" Value="{StaticResource Accent}"/>
-                <Setter TargetName="knob" Property="HorizontalAlignment" Value="Right"/>
-              </Trigger>
-              <Trigger Property="IsKeyboardFocused" Value="True">
-                <Setter TargetName="track" Property="BorderBrush" Value="#E8F4F8"/>
-                <Setter TargetName="track" Property="BorderThickness" Value="2"/>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
   </Window.Resources>
 
   <Border Margin="18" CornerRadius="20" Background="#0D1117" BorderBrush="{StaticResource Line}" BorderThickness="1">
@@ -240,15 +215,9 @@
           <ComboBox x:Name="RateCombo" Grid.Column="4" ItemStringFormat="{}{0} Mbps"/>
         </Grid>
 
-        <Border CornerRadius="14" Background="{StaticResource Card}" Padding="16,12" Margin="0,12,0,0">
-          <Grid>
-            <StackPanel VerticalAlignment="Center">
-              <TextBlock Text="Share PC audio" FontSize="13" FontWeight="SemiBold"/>
-              <TextBlock Text="Whatever you hear goes into the stream" FontSize="11" Foreground="#6C8798" Margin="0,2,0,0"/>
-            </StackPanel>
-            <CheckBox x:Name="AudioSwitch" Style="{StaticResource Switch}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-          </Grid>
-        </Border>
+        <TextBlock Style="{StaticResource Label}" Text="AUDIO"/>
+        <ComboBox x:Name="AudioCombo" PreviewMouseLeftButtonDown="Audio_PreviewMouseDown"
+                  ToolTip="Pick one app to share only its sound. Apps appear here while they are playing audio. Needs Windows 10 (2004) or newer."/>
 
         <TextBlock Style="{StaticResource Label}" Text="ENCODING"/>
         <ComboBox x:Name="ModeCombo" ToolTip="Fast: lowest latency and CPU use. Compatible: same format as OBS - use it if VRChat says invalid format or colours look off."/>

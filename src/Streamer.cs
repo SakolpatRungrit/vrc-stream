@@ -47,7 +47,7 @@ public sealed class Streamer : IDisposable
 
     readonly object gate = new();
     Process? mtx, ff;
-    WasapiLoopbackCapture? cap;
+    IWaveIn? cap;
     WasapiOut? silence;
     StreamWriter? log;
     volatile bool stopping;
@@ -98,7 +98,8 @@ public sealed class Streamer : IDisposable
         return "libx264";
     }
 
-    public void Start(CaptureSource src, Settings s, string enc)
+    /// audioPid: -1 = no audio, 0 = all PC audio, otherwise that process and its children.
+    public void Start(CaptureSource src, Settings s, string enc, int audioPid)
     {
         Stop();
         lastError = "";
@@ -108,17 +109,17 @@ public sealed class Streamer : IDisposable
         var args = new StringBuilder("-hide_banner -nostdin -loglevel warning -stats -stats_period 1 ");
         var graph = VideoChain(src, s, fast) + "[v]";
 
-        if (s.Audio)
+        if (audioPid >= 0)
         {
-            cap = new WasapiLoopbackCapture();
-            var wf = cap.WaveFormat;   // shared-mode mix format, normally 32-bit float
+            cap = audioPid == 0 ? new WasapiLoopbackCapture() : AppAudioCapture.Create(audioPid);
+            var wf = cap.WaveFormat;   // 32-bit float in practice
             var fmt = wf.BitsPerSample == 16 ? "s16le" : "f32le";
             args.Append($"-f {fmt} -ar {wf.SampleRate} -ac {wf.Channels} -i pipe:0 ");
             graph += $";[0:a]asetpts={Wallclock},aresample=async=1000:first_pts=0[a]";
         }
 
         args.Append($"-filter_complex {graph} -map [v] ");
-        if (s.Audio) args.Append("-map [a] -c:a aac -b:a 160k -ar 48000 -ac 2 ");
+        if (cap != null) args.Append("-map [a] -c:a aac -b:a 160k -ar 48000 -ac 2 ");
         args.Append(EncoderArgs(enc, s, tagBt709: !fast));
         args.Append($" -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:8554/{s.StreamPath}");
 
@@ -132,7 +133,7 @@ public sealed class Streamer : IDisposable
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardError = true,
-                RedirectStandardInput = s.Audio,
+                RedirectStandardInput = cap != null,
             },
             EnableRaisingEvents = true,
         };
@@ -158,10 +159,14 @@ public sealed class Streamer : IDisposable
                 catch (IOException) { }
                 catch (ObjectDisposedException) { }
             };
-            // WASAPI loopback goes quiet when nothing plays; playing silence keeps audio flowing so A/V stays in sync.
-            silence = new WasapiOut(AudioClientShareMode.Shared, 50);
-            silence.Init(new SilenceProvider(cap.WaveFormat));
-            silence.Play();
+            // Whole-PC loopback goes quiet when nothing plays; playing silence keeps audio flowing so A/V stays in sync.
+            // (Per-app capture already delivers silence on its own.)
+            if (cap is WasapiLoopbackCapture)
+            {
+                silence = new WasapiOut(AudioClientShareMode.Shared, 50);
+                silence.Init(new SilenceProvider(cap.WaveFormat));
+                silence.Play();
+            }
             cap.StartRecording();
         }
     }
