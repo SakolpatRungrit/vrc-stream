@@ -30,6 +30,10 @@
               <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Opacity" Value="0.85"/></Trigger>
               <Trigger Property="IsPressed" Value="True"><Setter TargetName="bd" Property="Opacity" Value="0.65"/></Trigger>
               <Trigger Property="IsEnabled" Value="False"><Setter TargetName="bd" Property="Opacity" Value="0.35"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="bd" Property="BorderBrush" Value="#E8F4F8"/>
+                <Setter TargetName="bd" Property="BorderThickness" Value="2"/>
+              </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
@@ -82,6 +86,7 @@
                   </ControlTemplate>
                 </ToggleButton.Template>
               </ToggleButton>
+              <Border x:Name="focusRing" IsHitTestVisible="False" CornerRadius="11" BorderThickness="2" BorderBrush="Transparent"/>
               <ContentPresenter IsHitTestVisible="False" Margin="14,0,32,0" VerticalAlignment="Center"
                                 Content="{TemplateBinding SelectionBoxItem}"
                                 ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
@@ -97,6 +102,9 @@
                 </Border>
               </Popup>
             </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="focusRing" Property="BorderBrush" Value="#E8F4F8"/></Trigger>
+            </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
       </Setter>
@@ -146,35 +154,16 @@
                 <Setter TargetName="track" Property="Background" Value="{StaticResource Accent}"/>
                 <Setter TargetName="knob" Property="HorizontalAlignment" Value="Right"/>
               </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
-    <!-- segmented control -->
-    <Style x:Key="Seg" TargetType="RadioButton">
-      <Setter Property="Foreground" Value="#93ACBA"/>
-      <Setter Property="FontSize" Value="12.5"/>
-      <Setter Property="FontWeight" Value="SemiBold"/>
-      <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="RadioButton">
-            <Border x:Name="b" CornerRadius="9" Background="Transparent" Padding="0,9">
-              <ContentPresenter HorizontalAlignment="Center"/>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="b" Property="Background" Value="#233140"/>
-                <Setter Property="Foreground" Value="#E8F4F8"/>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="track" Property="BorderBrush" Value="#E8F4F8"/>
+                <Setter TargetName="track" Property="BorderThickness" Value="2"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
       </Setter>
     </Style>
+
   </Window.Resources>
 
   <Border Margin="18" CornerRadius="20" Background="#0D1117" BorderBrush="{StaticResource Line}" BorderThickness="1">
@@ -185,11 +174,11 @@
       <Grid Background="Transparent" MouseLeftButtonDown="Title_MouseDown" Margin="0,0,0,14">
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
           <Ellipse Width="10" Height="10" Margin="0,0,9,0" Fill="{StaticResource Accent}"/>
-          <TextBlock Text="VRC Stream" FontSize="14" FontWeight="SemiBold"/>
+          <TextBlock x:Name="TitleText" Text="VRC Stream" FontSize="14" FontWeight="SemiBold"/>
         </StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-          <Button Style="{StaticResource Chrome}" Content="&#x2014;" Click="Min_Click"/>
-          <Button Style="{StaticResource Chrome}" Content="&#x2715;" Click="Close_Click"/>
+          <Button Style="{StaticResource Chrome}" Content="&#x2014;" AutomationProperties.Name="Minimize" Click="Min_Click"/>
+          <Button Style="{StaticResource Chrome}" Content="&#x2715;" AutomationProperties.Name="Close" Click="Close_Click"/>
         </StackPanel>
       </Grid>
 
@@ -219,7 +208,7 @@
         </Border>
         <Border Grid.Column="2" CornerRadius="14" Background="{StaticResource Card}" Padding="16,12">
           <StackPanel>
-            <TextBlock Style="{StaticResource Label}" Margin="0" Text="MBPS"/>
+            <TextBlock Style="{StaticResource Label}" Margin="0" Text="UPLOAD MBPS"/>
             <TextBlock x:Name="RateText" Style="{StaticResource StatValue}" Text="0.0"/>
           </StackPanel>
         </Border>
@@ -238,7 +227,7 @@
           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="8"/><ColumnDefinition Width="40"/></Grid.ColumnDefinitions>
           <ComboBox x:Name="SourceCombo"/>
           <Button Grid.Column="2" Style="{StaticResource Btn}" Background="{StaticResource Card}" Foreground="#93ACBA"
-                  FontSize="15" Content="&#x21BB;" ToolTip="Refresh sources" Click="Refresh_Click"/>
+                  FontSize="15" Content="&#x21BB;" ToolTip="Refresh sources" AutomationProperties.Name="Refresh sources" Click="Refresh_Click"/>
         </Grid>
 
         <TextBlock Style="{StaticResource Label}" Text="QUALITY"/>
@@ -297,7 +286,7 @@
         </Grid>
       </Border>
 
-      <Button x:Name="GoBtn" Style="{StaticResource Btn}" Margin="0,18,0,0" Height="54"
+      <Button x:Name="GoBtn" IsEnabled="False" Style="{StaticResource Btn}" Margin="0,18,0,0" Height="54"
               FontSize="15" FontWeight="Bold" Content="GO LIVE" Foreground="#04131A" Background="{StaticResource Accent}" Click="Go_Click"/>
 
       <TextBlock x:Name="Hint" Margin="2,14,0,0" FontSize="11" Foreground="#5E7686" TextWrapping="Wrap" LineHeight="17"/>

@@ -23,6 +23,8 @@ public partial class MainWindow : Window
     static readonly string[] Modes = { "Fast", "Compatible" };
     const int Port = 8554;   // MediaMTX on this PC
     int mappedPort;           // router port we opened via UPnP
+    int netRun;               // newest SetupNetwork call; older ones bail out
+    int ExtPort => settings.PublicPort is > 0 and < 65536 ? settings.PublicPort : Port;
 
     readonly Settings settings = Settings.Load();
     readonly Streamer streamer = new();
@@ -40,6 +42,8 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         goBrush = GoBtn.Background;
+        var v = typeof(App).Assembly.GetName().Version!;
+        TitleText.Text = $"VRC Stream  v{v.Major}.{v.Minor}.{v.Build}";
 
         ResCombo.ItemsSource = new[] { "Native", "1440p", "1080p", "720p" };
         FpsCombo.ItemsSource = new[] { 60, 30 };
@@ -49,7 +53,7 @@ public partial class MainWindow : Window
         FpsCombo.SelectedItem = settings.Fps;
         if (FpsCombo.SelectedIndex < 0) FpsCombo.SelectedItem = 60;
         RateCombo.SelectedItem = settings.BitrateMbps;
-        if (RateCombo.SelectedIndex < 0) RateCombo.SelectedItem = 12;
+        if (RateCombo.SelectedIndex < 0) RateCombo.SelectedItem = 8;
         AudioSwitch.IsChecked = settings.Audio;
         ModeCombo.ItemsSource = new[] { "Fast  ·  GPU zero-copy", "Compatible  ·  NV12 like OBS" };
         ModeCombo.SelectedIndex = Math.Max(0, Array.IndexOf(Modes, settings.Mode));
@@ -70,7 +74,7 @@ public partial class MainWindow : Window
         {
             streamer.StartServer();
             EncoderChip.Text = "DETECTING GPU…";
-            encoder = settings.Encoder != "" ? settings.Encoder : await Task.Run(() => Streamer.DetectEncoder());
+            encoder = await Task.Run(() => Streamer.DetectEncoder());
         }
         catch (Exception ex)
         {
@@ -78,7 +82,6 @@ public partial class MainWindow : Window
             Close();
             return;
         }
-        settings.Encoder = encoder;
         EncoderChip.Text = encoder switch
         {
             "h264_nvenc" => "NVIDIA NVENC",
@@ -146,7 +149,7 @@ public partial class MainWindow : Window
         if (SourceCombo.SelectedItem is CaptureSource s) settings.SourceKey = s.Key;
         settings.Resolution = ResCombo.SelectedItem as string ?? "1080p";
         settings.Fps = FpsCombo.SelectedItem as int? ?? 60;
-        settings.BitrateMbps = RateCombo.SelectedItem as int? ?? 12;
+        settings.BitrateMbps = RateCombo.SelectedItem as int? ?? 8;
         settings.Audio = AudioSwitch.IsChecked == true;
         settings.Mode = Modes[Math.Max(0, ModeCombo.SelectedIndex)];
         settings.Save();
@@ -163,21 +166,28 @@ public partial class MainWindow : Window
     /// Public-IP link + automatic router port opening, with a plain-language verdict on whether friends can connect.
     async Task SetupNetwork()
     {
+        int run = ++netRun;
         SetNet("Checking your network…", HintGray);
         string lan = LanIp();
-        int ext = settings.PublicPort is > 0 and < 65536 ? settings.PublicPort : Port;
+        int ext = ExtPort;
         bool custom = settings.PublicHost != "";
 
         if (mappedPort != 0 && mappedPort != ext) { int old = mappedPort; await Task.Run(() => Upnp.Unmap(old)); }
         string why = "";
         string? routerIp = await Task.Run(() => Upnp.Map(ext, Port, lan, out why));
+        if (run != netRun)   // settings changed while we waited: undo our mapping unless the newer run uses the same port
+        {
+            if (routerIp != null && ext != ExtPort) await Task.Run(() => Upnp.Unmap(ext));
+            return;
+        }
         if (routerIp != null) mappedPort = ext;
 
         string host = settings.PublicHost;
         if (!custom)
         {
             try { host = (await http.GetStringAsync("https://api.ipify.org")).Trim(); }
-            catch { SetNet("Can't reach the internet - check your connection, then restart the app.", Red); return; }
+            catch { if (run == netRun) SetNet("Can't reach the internet - check your connection, then restart the app.", Red); return; }
+            if (run != netRun) return;
         }
 
         link = $"rtspt://{host}:{ext}/{settings.StreamPath}";
@@ -195,7 +205,10 @@ public partial class MainWindow : Window
             SetNet($"Your ISP uses CGNAT (router {routerIp}, internet sees {host}), so this address can't be reached from outside. " +
                    "Use your ISP's DDNS port service (e.g. 3BB DDNS) and enter its address and port below.", Red);
         else if (await CanReach(host, ext))
-            SetNet($"Ready for friends - port {ext} forwards to this PC.", Green);
+        {
+            if (run == netRun) SetNet($"Ready for friends - port {ext} forwards to this PC.", Green);
+        }
+        else if (run != netRun) return;
         else if (custom)
             SetNet($"Router forwards {ext} to this PC. Make sure port {ext} is switched on in your DDNS service, then have a friend test the link " +
                    "(your own PC often can't test it from inside).", Amber);
@@ -255,7 +268,7 @@ public partial class MainWindow : Window
                         (it.TryGetProperty("online", out var o) && o.ValueKind == JsonValueKind.True);
                 if (!ready) continue;
                 viewers = it.TryGetProperty("readers", out var rd) && rd.ValueKind == JsonValueKind.Array ? rd.GetArrayLength() : 0;
-                bytes = it.TryGetProperty("bytesReceived", out var b) ? b.GetInt64() : 0;
+                bytes = it.TryGetProperty("bytesSent", out var b) ? b.GetInt64() : 0;   // upload to all viewers
             }
         }
         catch { }
@@ -265,6 +278,8 @@ public partial class MainWindow : Window
         RateText.Text = ready && lastBytes > 0 ? ((bytes - lastBytes) * 8 / 1e6).ToString("0.0") : "0.0";
         lastBytes = ready ? bytes : 0;
         if (!streamer.Live) FpsText.Text = "0";
+        if (!up && streamer.ServerDied)
+            ShowError($"The stream server stopped. Port {Port} is probably used by another program (an old VRC Stream or MediaMTX?) - close it and restart this app.");
         SetState(!up ? "down" : ready ? "live" : streamer.Live ? "connecting" : "ready");
     }
 

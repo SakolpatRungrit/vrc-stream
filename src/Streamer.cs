@@ -58,6 +58,7 @@ public sealed class Streamer : IDisposable
     public event Action<string>? Died;
 
     public bool Live => ff is { HasExited: false };
+    public bool ServerDied => mtx is { HasExited: true };
     public static string LogPath => Path.Combine(Settings.Dir, "ffmpeg.log");
 
     public void StartServer()
@@ -179,7 +180,8 @@ public sealed class Streamer : IDisposable
                 $",setpts={Wallclock},fps={s.Fps}";
         if (fast) return v;
         // Compatible: NV12 4:2:0 BT.709 like OBS, the format VRChat's Media Foundation player is built for.
-        // shortcut: BGRA->NV12 runs on the CPU (~ms/frame); move to a GPU scaler (scale_d3d11) if CPU use matters.
+        // shortcut: BGRA->NV12 runs on the CPU: ~3 ms/frame at 1080p, ~14 ms at 4K (most of a core at 60 fps);
+        // move to a GPU converter (scale_d3d11) if people stream Native 4K in Compatible mode.
         return v + ",hwdownload,format=bgra,scale=out_color_matrix=bt709:out_range=tv,format=nv12";
     }
 

@@ -14,13 +14,12 @@ public class Settings
     public string SourceKey { get; set; } = "";
     public string Resolution { get; set; } = "1080p";
     public int Fps { get; set; } = 60;
-    public int BitrateMbps { get; set; } = 12;
+    public int BitrateMbps { get; set; } = 8;   // each viewer pulls this much upload
     public bool Audio { get; set; } = true;
     public string Mode { get; set; } = "Fast";   // Fast | Compatible
     public string PublicHost { get; set; } = "";   // e.g. a 3BB DDNS domain; empty = detect public IP
     public int PublicPort { get; set; } = 8554;
     public bool FirewallRuleAdded { get; set; }
-    public string Encoder { get; set; } = "";
     public string StreamKey { get; set; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(5)).ToLowerInvariant();
 
     [JsonIgnore] public string StreamPath => $"live/{StreamKey}";
