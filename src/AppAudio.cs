@@ -19,7 +19,7 @@ public sealed class AppAudioCapture : IWaveIn
     public event EventHandler<WaveInEventArgs>? DataAvailable;
     public event EventHandler<StoppedEventArgs>? RecordingStopped;
     // Process loopback has no mix format; Windows converts to whatever we ask for (AUTOCONVERTPCM).
-    static readonly WaveFormat Format = WaveFormat.CreateIeeeFloatWaveFormat(48000, 2);
+    static readonly WaveFormat Format = new(48000, 16, 2);   // 16-bit PCM like Microsoft's ApplicationLoopback sample
     public WaveFormat WaveFormat { get => Format; set { } }   // fixed: the client is initialized with Format
 
     readonly AudioClient client;
@@ -69,8 +69,9 @@ public sealed class AppAudioCapture : IWaveIn
         var task = Task.Run(() =>
         {
             var client = Activate(pid);
-            // LOOPBACK | EVENTCALLBACK | SRC_DEFAULT_QUALITY | AUTOCONVERTPCM
-            var flags = unchecked((AudioClientStreamFlags)0x880A0000);
+            // LOOPBACK | EVENTCALLBACK | AUTOCONVERTPCM - the sample's set; process loopback rejects
+            // SRC_DEFAULT_QUALITY with AUDCLNT_E_INVALID_STREAM_FLAG (0x88890021).
+            var flags = unchecked((AudioClientStreamFlags)0x80060000);
             client.Initialize(AudioClientShareMode.Shared, flags, 1_000_000, 0, Format, Guid.Empty);   // 100 ms buffer
             client.SetEventHandle(ready.SafeWaitHandle.DangerousGetHandle());
             return client;
