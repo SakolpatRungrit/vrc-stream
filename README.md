@@ -25,13 +25,15 @@ The app opens port 8554 on your router automatically (UPnP) and shows whether fr
 
 Public and Group Public instances only play the link if the world's creator has allowlisted your address.
 
+**Upload:** every viewer pulls their own copy, so your upload is about bitrate × viewers (8 Mbps × 10 friends = 80 Mbps). The **UPLOAD MBPS** card shows the live total.
+
 Settings and `ffmpeg.log` are stored in `%AppData%\VRCStream`.
 
 ## Build
 
 Pick one way:
 
-- **GitHub:** push this folder to a repo, then run **Actions → build** (or push a `v1.0.0` tag to make a release). Download `VRCStream.zip` from the run.
+- **GitHub:** every push to `main` builds and publishes the release named after `<Version>` in `src/VRCStream.csproj`. Bump the version to make a new release; a push without a bump refreshes the current one. The build fails if the bundled FFmpeg rejects the app's options.
 - **Local:** install the .NET 8 SDK (`winget install Microsoft.DotNet.SDK.8`), then run `powershell -ExecutionPolicy Bypass -File build.ps1`. The output goes to `dist\VRCStream.zip`.
 
 ## Licenses
