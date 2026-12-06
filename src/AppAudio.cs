@@ -149,8 +149,11 @@ public sealed class AppAudioCapture : IWaveIn
     }
 
     // ---- ActivateAudioInterfaceAsync interop ----
+    // Windows calls back into these through COM, so they must be public and COM-visible:
+    // private types are hidden from COM, and the call then fails with "Specified cast is not valid" (E_NOINTERFACE).
 
-    sealed class Completion : IActivateAudioInterfaceCompletionHandler, IAgileObject
+    [ComVisible(true)]
+    public sealed class Completion : IActivateAudioInterfaceCompletionHandler, IAgileObject
     {
         public readonly TaskCompletionSource<object> Result = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -162,21 +165,21 @@ public sealed class AppAudioCapture : IWaveIn
         }
     }
 
-    [ComImport, Guid("41D949AB-9862-444A-80F6-C261334DA5EB"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IActivateAudioInterfaceCompletionHandler
+    [ComImport, ComVisible(true), Guid("41D949AB-9862-444A-80F6-C261334DA5EB"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IActivateAudioInterfaceCompletionHandler
     {
         void ActivateCompleted(IActivateAudioInterfaceAsyncOperation operation);
     }
 
-    [ComImport, Guid("72A22D78-CDE4-431D-B8CC-843A71199B6D"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IActivateAudioInterfaceAsyncOperation
+    [ComImport, ComVisible(true), Guid("72A22D78-CDE4-431D-B8CC-843A71199B6D"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IActivateAudioInterfaceAsyncOperation
     {
         void GetActivateResult(out int activateResult, [MarshalAs(UnmanagedType.IUnknown)] out object activatedInterface);
     }
 
     // Marks the callback object as callable from any thread, which ActivateAudioInterfaceAsync requires.
-    [ComImport, Guid("94ea2b94-e9cc-49e0-c0ff-ee64ca8f5b90"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IAgileObject { }
+    [ComImport, ComVisible(true), Guid("94ea2b94-e9cc-49e0-c0ff-ee64ca8f5b90"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IAgileObject { }
 
     [DllImport("Mmdevapi.dll", ExactSpelling = true, PreserveSig = false)]
     static extern void ActivateAudioInterfaceAsync(

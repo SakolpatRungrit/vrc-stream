@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
@@ -120,7 +121,13 @@ public partial class MainWindow : Window
         Hint.Foreground = HintGray;
         Hint.Text = hint;
         try { streamer.Start(src, settings, encoder, audioPid); }
-        catch (Exception ex) { ShowError(ex.Message); return; }
+        catch (Exception ex)
+        {
+            var errorLog = Path.Combine(Settings.Dir, "error.log");
+            File.WriteAllText(errorLog, ex.ToString());   // full stack trace for bug reports
+            ShowError($"{ex.Message}\nDetails: {errorLog}");
+            return;
+        }
         CopyLink();
         await Refresh();
     }
