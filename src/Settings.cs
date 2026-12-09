@@ -16,7 +16,7 @@ public class Settings
     public int Fps { get; set; } = 60;
     public int BitrateMbps { get; set; } = 8;   // each viewer pulls this much upload
     public string AudioApp { get; set; } = "*";   // "" = off, "*" = all PC audio, else a process name
-    public string Mode { get; set; } = "Fast";   // Fast | Compatible
+    public string Mode { get; set; } = "Fast";   // Fast | Compatible | CPU
     public string PublicHost { get; set; } = "";   // e.g. a 3BB DDNS domain; empty = detect public IP
     public int PublicPort { get; set; } = 8554;
     public bool FirewallRuleAdded { get; set; }

@@ -107,6 +107,7 @@ public sealed class Streamer : IDisposable
         lastError = "";
 
         // Fast = GPU frames straight into NVENC/AMF. Other encoders need RAM frames, so they always take the NV12 path.
+        if (s.Mode == "CPU") enc = "libx264";   // encode on the CPU; capture still borrows the GPU briefly
         bool fast = s.Mode == "Fast" && enc is "h264_nvenc" or "h264_amf";
         var args = new StringBuilder("-hide_banner -nostdin -loglevel warning -stats -stats_period 1 ");
         var graph = VideoChain(src, s, fast) + "[v]";

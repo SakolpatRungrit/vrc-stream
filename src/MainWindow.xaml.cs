@@ -21,7 +21,7 @@ public partial class MainWindow : Window
     static readonly Brush Green = new SolidColorBrush(Color.FromRgb(0x3D, 0xD6, 0x8C));
     static readonly Brush Amber = new SolidColorBrush(Color.FromRgb(0xF5, 0xA5, 0x24));
     static readonly Brush Ink = new SolidColorBrush(Color.FromRgb(0x04, 0x13, 0x1A));
-    static readonly string[] Modes = { "Fast", "Compatible" };
+    static readonly string[] Modes = { "Fast", "Compatible", "CPU" };
     const int Port = 8554;   // MediaMTX on this PC
     int mappedPort;           // router port we opened via UPnP
     int netRun;               // newest SetupNetwork call; older ones bail out
@@ -56,7 +56,7 @@ public partial class MainWindow : Window
         RateCombo.SelectedItem = settings.BitrateMbps;
         if (RateCombo.SelectedIndex < 0) RateCombo.SelectedItem = 8;
         RefreshAudio();
-        ModeCombo.ItemsSource = new[] { "Fast  ·  GPU zero-copy", "Compatible  ·  NV12 like OBS" };
+        ModeCombo.ItemsSource = new[] { "Fast  ·  GPU zero-copy", "Compatible  ·  NV12 like OBS", "CPU  ·  x264, leaves the GPU to VR" };
         ModeCombo.SelectedIndex = Math.Max(0, Array.IndexOf(Modes, settings.Mode));
         HostBox.Text = settings.PublicHost;
         PortBox.Text = settings.PublicPort.ToString();
