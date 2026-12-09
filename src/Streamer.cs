@@ -79,6 +79,7 @@ public sealed class Streamer : IDisposable
             CreateNoWindow = true,
             WorkingDirectory = Tools,
         });
+        if (mtx != null) ChildProcesses.Add(mtx);
     }
 
     /// First hardware H.264 encoder that works on this PC, else x264.
@@ -95,6 +96,7 @@ public sealed class Streamer : IDisposable
                 CreateNoWindow = true,
                 RedirectStandardError = true,
             })!;
+            ChildProcesses.Add(p);
             var err = p.StandardError.ReadToEnd();
             p.WaitForExit();
             if (p.ExitCode == 0) return enc;
@@ -159,6 +161,7 @@ public sealed class Streamer : IDisposable
 
         try { proc.Start(); }
         catch { StopAudio(); proc.Dispose(); throw; }
+        ChildProcesses.Add(proc);
         ff = proc;
         proc.BeginErrorReadLine();
 
