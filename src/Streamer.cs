@@ -82,8 +82,10 @@ public sealed class Streamer : IDisposable
     }
 
     /// First hardware H.264 encoder that works on this PC, else x264.
-    public static string DetectEncoder()
+    /// nvencError: why NVIDIA's encoder was skipped (e.g. driver too old, out of video memory), "" if it worked.
+    public static string DetectEncoder(out string nvencError)
     {
+        nvencError = "";
         foreach (var enc in new[] { "h264_nvenc", "h264_amf", "h264_qsv" })
         {
             using var p = Process.Start(new ProcessStartInfo(FfmpegExe,
@@ -93,9 +95,12 @@ public sealed class Streamer : IDisposable
                 CreateNoWindow = true,
                 RedirectStandardError = true,
             })!;
-            p.StandardError.ReadToEnd();
+            var err = p.StandardError.ReadToEnd();
             p.WaitForExit();
             if (p.ExitCode == 0) return enc;
+            if (enc == "h264_nvenc")   // first two lines carry the reason; drop the "[h264_nvenc @ 0x..]" prefix
+                nvencError = string.Join(" ", err.Split('\n', StringSplitOptions.RemoveEmptyEntries).Take(2)
+                    .Select(l => System.Text.RegularExpressions.Regex.Replace(l.Trim(), @"^\[[^\]]*\]\s*", "")));
         }
         return "libx264";
     }
@@ -107,9 +112,13 @@ public sealed class Streamer : IDisposable
         lastError = "";
 
         // Fast = GPU frames straight into NVENC/AMF. Other encoders need RAM frames, so they always take the NV12 path.
+        // Capture on the same GPU the encoder uses. Default would be Windows' main GPU: when VR fills the RTX's memory
+        // and we fell back to AMD/Intel, capture still hit the RTX and failed (0x8007000E). CPU mode keeps that GPU too.
+        string vendor = enc switch { "h264_nvenc" => "0x10de", "h264_amf" => "0x1002", "h264_qsv" => "0x8086", _ => "" };
         if (s.Mode == "CPU") enc = "libx264";   // encode on the CPU; capture still borrows the GPU briefly
         bool fast = s.Mode == "Fast" && enc is "h264_nvenc" or "h264_amf";
         var args = new StringBuilder("-hide_banner -nostdin -loglevel warning -stats -stats_period 1 ");
+        if (vendor != "") args.Append($"-init_hw_device d3d11va=gpu:,vendor_id={vendor} -filter_hw_device gpu ");
         var graph = VideoChain(src, s, fast) + "[v]";
 
         if (audioPid >= 0)

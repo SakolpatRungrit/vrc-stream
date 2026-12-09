@@ -35,7 +35,7 @@ public partial class MainWindow : Window
         { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever };
     readonly Brush goBrush;
 
-    string encoder = "", link = "", hint = "", state = "";
+    string encoder = "", link = "", hint = "", state = "", encoderNote = "";
     long lastBytes;
     bool polling;
 
@@ -75,7 +75,9 @@ public partial class MainWindow : Window
         {
             streamer.StartServer();
             EncoderChip.Text = "DETECTING GPU…";
-            encoder = await Task.Run(() => Streamer.DetectEncoder());
+            string nvencError = "";
+            encoder = await Task.Run(() => Streamer.DetectEncoder(out nvencError));
+            if (nvencError != "") encoderNote = $"\nNVIDIA encoder unavailable: {nvencError}";
         }
         catch (Exception ex)
         {
@@ -218,7 +220,7 @@ public partial class MainWindow : Window
         link = $"rtspt://{host}:{ext}/{settings.StreamPath}";
         LinkBox.Text = link;
         hint = "Everyone watching needs 'Allow Untrusted URLs' on in VRChat. Paste the link into an AVPro video player. " +
-               "Public instances only play it if the world allows your address.";
+               "Public instances only play it if the world allows your address." + encoderNote;
         Hint.Foreground = HintGray;
         Hint.Text = hint;
 
