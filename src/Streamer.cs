@@ -135,7 +135,9 @@ public sealed class Streamer : IDisposable
         args.Append($"-filter_complex {graph} -map [v] ");
         if (cap != null) args.Append("-map [a] -c:a aac -b:a 160k -ar 48000 -ac 2 ");
         args.Append(EncoderArgs(enc, s, tagBt709: !fast));
-        args.Append($" -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:8554/{s.StreamPath}");
+        // A static or minimized window yields no video frames; without a cap the muxer holds audio back waiting for
+        // video, MediaMTX sees nothing for 10 s and drops us (i/o timeout). Flush audio after 0.2 s instead.
+        args.Append($" -max_interleave_delta 200000 -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:8554/{s.StreamPath}");
 
         log = new StreamWriter(LogPath) { AutoFlush = true };
         log.WriteLine($"ffmpeg {args}");

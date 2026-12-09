@@ -45,7 +45,7 @@ $ts = '(RTCTIME-RTCSTART)/(TB*1000000)'
     -filter_complex "testsrc2=s=1280x720:r=30,format=bgra,setpts=$ts,fps=30,scale=out_color_matrix=bt709:out_range=tv,format=nv12[v];[0:a]asetpts=$ts,aresample=async=1000:first_pts=0[a]" `
     -map '[v]' -map '[a]' -c:a aac -b:a 160k -ar 48000 -ac 2 `
     -c:v libx264 -preset veryfast -tune zerolatency -b:v 8M -maxrate 8M -bufsize 4000k -g 30 -bf 0 `
-    -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv -profile:v high -t 1 -f null -
+    -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv -profile:v high -t 1 -max_interleave_delta 200000 -f null -
 if ($LASTEXITCODE) { throw 'FFmpeg rejected the stream options - see the error above' }
 
 Write-Host '> Downloading MediaMTX'
