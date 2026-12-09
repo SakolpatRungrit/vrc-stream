@@ -223,7 +223,11 @@ public sealed class Streamer : IDisposable
             FpsChanged?.Invoke(fps);
             return;
         }
-        lastError = e.Data.Trim();
+        // FFmpeg's last line ("Nothing was written...") hides the cause; keep the GPU one, which users can act on.
+        if (e.Data.Contains("Failed to create Direct3D device"))
+            lastError = "the graphics card couldn't start screen capture (out of video memory, or the driver is stuck). " +
+                        "Close heavy apps or press Win+Ctrl+Shift+B to restart the graphics driver, then reopen VRC Stream.";
+        else if (!lastError.StartsWith("the graphics card")) lastError = e.Data.Trim();
         lock (gate) log?.WriteLine(e.Data);
     }
 
