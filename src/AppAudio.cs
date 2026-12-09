@@ -82,6 +82,7 @@ public sealed class AppAudioCapture : IWaveIn
             return new AppAudioCapture(task.Result, ready);
         }
         catch (AggregateException ex) { ready.Dispose(); throw ex.InnerException!; }
+        catch { ready.Dispose(); throw; }
     }
 
     static AudioClient Activate(int pid)

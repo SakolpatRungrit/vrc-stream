@@ -21,13 +21,15 @@ The app opens port 8554 on your router automatically (UPnP) and shows whether fr
 - **Amber, "can't loop back":** friends can watch, but your own VRChat may not play the link.
 - **Red, "CGNAT":** your ISP doesn't give you a public IP, so direct links can't work from outside.
 
-**Encoding:** **Fast** sends GPU frames straight into NVENC/AMF. **Compatible** converts to NV12 like OBS does; use it if VRChat says *invalid format* or the colours look off.
-
 Public and Group Public instances only play the link if the world's creator has allowlisted your address.
 
 **Upload:** every viewer pulls their own copy, so your upload is about bitrate × viewers (8 Mbps × 10 friends = 80 Mbps). The **UPLOAD MBPS** card shows the live total.
 
-Settings and `ffmpeg.log` are stored in `%AppData%\VRCStream`.
+**Encoding:** **Fast** (GPU, lowest delay), **Compatible** (NV12 like OBS) or **CPU** (x264, leaves the graphics card to VR). Capture always runs on the same GPU as the encoder; if NVIDIA's encoder is unavailable, the reason is shown under the link.
+
+**Audio:** **Off**, **All PC audio**, or one app (the menu lists apps that are playing sound). Gaps are filled with silence, so the stream never freezes when audio stops.
+
+Settings and logs are stored in `%AppData%\VRCStream`: `ffmpeg.log` (encoder), `mediamtx.log` (server, why viewers or the stream disconnected), and `error.log` (why GO LIVE failed).
 
 ## Build
 

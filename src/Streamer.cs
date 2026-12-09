@@ -66,13 +66,13 @@ public sealed class Streamer : IDisposable
     {
         foreach (var name in new[] { "ffmpeg", "mediamtx" })   // leftovers from a crashed session
             foreach (var p in Process.GetProcessesByName(name))
-                try { if (p.MainModule?.FileName.StartsWith(Tools, StringComparison.OrdinalIgnoreCase) == true) p.Kill(); }
+                try { if (p.MainModule?.FileName.StartsWith(Tools, StringComparison.OrdinalIgnoreCase) == true) { p.Kill(); p.WaitForExit(2000); } }
                 catch { }
 
         Directory.CreateDirectory(Settings.Dir);
         var cfg = Path.Combine(Settings.Dir, "mediamtx.yml");
         File.WriteAllText(cfg, MtxConfig);
-        File.Delete(Path.Combine(Settings.Dir, "mediamtx.log"));   // one session per log, so it never grows
+        try { File.Delete(Path.Combine(Settings.Dir, "mediamtx.log")); } catch (IOException) { }   // one session per log; never block startup
         mtx = Process.Start(new ProcessStartInfo(Path.Combine(Tools, "mediamtx.exe"), $"\"{cfg}\"")
         {
             UseShellExecute = false,
@@ -244,13 +244,15 @@ public sealed class Streamer : IDisposable
     public void Stop()
     {
         stopping = true;
-        StopAudio();
+        // Kill FFmpeg first: an audio write stuck on a full pipe then fails at once, instead of the capture
+        // thread blocking forever while its Dispose waits for it (UI freeze).
         if (ff != null)
         {
             try { if (!ff.HasExited) { ff.Kill(); ff.WaitForExit(2000); } } catch { }
             ff.Dispose();
             ff = null;
         }
+        StopAudio();
         lock (gate) { log?.Dispose(); log = null; }
         stopping = false;
     }
