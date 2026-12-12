@@ -6,6 +6,8 @@ public static class Upnp
     /// Maps router TCP externalPort -> lanIp:internalPort. Returns the router's external IP, or null with the reason in `why`.
     public static string? Map(int externalPort, int internalPort, string lanIp, out string why)
     {
+        // shortcut: Linux has no built-in UPnP client; add SSDP + SOAP (or miniupnpc) if Linux users need it.
+        if (!OperatingSystem.IsWindows()) { why = "automatic port opening is Windows-only"; return null; }
         why = "no UPnP router answered - check the network is set to Private in Windows";
         for (int attempt = 0; attempt < 4; attempt++)
         {
@@ -28,6 +30,7 @@ public static class Upnp
 
     public static void Unmap(int port)
     {
+        if (!OperatingSystem.IsWindows()) return;
         try { Collection()?.Remove(port, "TCP"); } catch { }
     }
 

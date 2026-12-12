@@ -1,0 +1,247 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="VRCStream.MainWindow"
+        Title="VRC Stream" Width="476" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterScreen" Icon="avares://VRCStream/Assets/logo.png"
+        Background="#0D1117" Foreground="#E8F4F8"
+        FontFamily="Segoe UI Variable Display, Segoe UI, Cantarell, Ubuntu, Noto Sans, DejaVu Sans">
+
+  <Window.Resources>
+    <LinearGradientBrush x:Key="Accent" StartPoint="0%,0%" EndPoint="100%,100%">
+      <GradientStop Color="#22E1FF" Offset="0"/>
+      <GradientStop Color="#1E7BFF" Offset="1"/>
+    </LinearGradientBrush>
+    <SolidColorBrush x:Key="Card" Color="#141C24"/>
+    <SolidColorBrush x:Key="Line" Color="#22303C"/>
+  </Window.Resources>
+
+  <Window.Styles>
+    <!-- buttons: Fluent repaints its inner ContentPresenter on hover/press/disable, so each state is set there -->
+    <Style Selector="Button.small">
+      <Setter Property="Background" Value="#233140"/>
+      <Setter Property="Foreground" Value="White"/>
+      <Setter Property="CornerRadius" Value="12"/>
+      <Setter Property="Padding" Value="14,8"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Margin" Value="6,0,0,0"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Cursor" Value="Hand"/>
+    </Style>
+    <Style Selector="Button.small:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#2C3D4F"/>
+      <Setter Property="Foreground" Value="White"/>
+    </Style>
+    <Style Selector="Button.small:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#1C2833"/>
+      <Setter Property="Foreground" Value="White"/>
+    </Style>
+    <Style Selector="Button.accent">
+      <Setter Property="Background" Value="{StaticResource Accent}"/>
+      <Setter Property="Foreground" Value="#04131A"/>
+    </Style>
+    <Style Selector="Button.accent:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource Accent}"/>
+      <Setter Property="Foreground" Value="#04131A"/>
+      <Setter Property="Opacity" Value="0.88"/>
+    </Style>
+    <Style Selector="Button.accent:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource Accent}"/>
+      <Setter Property="Foreground" Value="#04131A"/>
+      <Setter Property="Opacity" Value="0.7"/>
+    </Style>
+    <Style Selector="Button.small:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#233140"/>
+      <Setter Property="Foreground" Value="White"/>
+      <Setter Property="Opacity" Value="0.4"/>
+    </Style>
+    <Style Selector="Button.accent:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource Accent}"/>
+      <Setter Property="Foreground" Value="#04131A"/>
+    </Style>
+
+    <!-- text fields: editable ones get a card border; read-only ones sit flush inside their card -->
+    <Style Selector="TextBox.field">
+      <Setter Property="Background" Value="#141C24"/>
+      <Setter Property="BorderBrush" Value="#22303C"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="11"/>
+      <Setter Property="Foreground" Value="#E8F4F8"/>
+      <Setter Property="CaretBrush" Value="#22E1FF"/>
+      <Setter Property="SelectionBrush" Value="#2A7FA0"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Padding" Value="10,0"/>
+      <Setter Property="MinHeight" Value="40"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="TextBox.field:pointerover /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="#141C24"/>
+      <Setter Property="BorderBrush" Value="#35506A"/>
+    </Style>
+    <Style Selector="TextBox.field:focus /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="#141C24"/>
+      <Setter Property="BorderBrush" Value="#22E1FF"/>
+      <Setter Property="BorderThickness" Value="1"/>
+    </Style>
+    <Style Selector="TextBox.mono">
+      <Setter Property="IsReadOnly" Value="True"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Foreground" Value="#CDE7F2"/>
+      <Setter Property="SelectionBrush" Value="#2A7FA0"/>
+      <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, DejaVu Sans Mono, Liberation Mono"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Padding" Value="4,0"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="TextBox.mono:pointerover /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+    </Style>
+    <Style Selector="TextBox.mono:focus /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+    </Style>
+
+    <Style Selector="TextBlock.label">
+      <Setter Property="Foreground" Value="#6C8798"/>
+      <Setter Property="FontSize" Value="11"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Margin" Value="2,16,0,7"/>
+    </Style>
+    <Style Selector="TextBlock.rowLabel">
+      <Setter Property="Foreground" Value="#84A0B0"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Margin" Value="8,0,0,0"/>
+    </Style>
+    <Style Selector="TextBlock.stat">
+      <Setter Property="FontSize" Value="28"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+
+    <!-- LIVE dot -->
+    <Style Selector="Ellipse.pulse">
+      <Style.Animations>
+        <Animation Duration="0:0:0.7" IterationCount="Infinite" PlaybackDirection="Alternate">
+          <KeyFrame Cue="0%"><Setter Property="Opacity" Value="1"/></KeyFrame>
+          <KeyFrame Cue="100%"><Setter Property="Opacity" Value="0.25"/></KeyFrame>
+        </Animation>
+      </Style.Animations>
+    </Style>
+  </Window.Styles>
+
+  <StackPanel Margin="22,16,22,22">
+
+    <!-- header: logo A, same geometry as logo.ico (140-unit tile) -->
+    <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+      <Viewbox Width="22" Height="22" Margin="0,0,10,0">
+        <Canvas Width="140" Height="140">
+          <Rectangle Width="140" Height="140" RadiusX="30" RadiusY="30" Fill="#0E1A24"/>
+          <Polygon Points="42,40 42,100 90,70" Fill="#22E1FF"/>
+          <Path Data="M102,48 A26,26 0 0 1 102,92" Stroke="#1E7BFF" StrokeThickness="8" StrokeLineCap="Round"/>
+          <Path Data="M114,33 A44,44 0 0 1 114,107" Stroke="#19879C" StrokeThickness="8" StrokeLineCap="Round"/>
+        </Canvas>
+      </Viewbox>
+      <TextBlock x:Name="TitleText" Text="VRC Stream" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
+    </StackPanel>
+
+    <!-- update banner, shown when GitHub has a newer release -->
+    <Border x:Name="UpdateBar" IsVisible="False" CornerRadius="12" Background="#10303A"
+            BorderBrush="#1C5866" BorderThickness="1" Padding="14,8" Margin="0,0,0,14">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock x:Name="UpdateText" VerticalAlignment="Center" FontSize="12.5" FontWeight="SemiBold"/>
+        <Button x:Name="UpdateBtn" Grid.Column="1" Classes="small accent" Content="Update" Click="Update_Click"/>
+      </Grid>
+    </Border>
+
+    <!-- status + stream format -->
+    <Grid ColumnDefinitions="Auto,*,Auto">
+      <Border CornerRadius="20" Background="#19232D" Padding="12,6">
+        <StackPanel Orientation="Horizontal">
+          <Ellipse x:Name="Dot" Width="8" Height="8" Fill="#4A6070" Margin="0,0,8,0" VerticalAlignment="Center"/>
+          <TextBlock x:Name="StatusText" Text="STARTING" FontSize="11" FontWeight="Bold"/>
+        </StackPanel>
+      </Border>
+      <Border Grid.Column="2" CornerRadius="20" BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="12,5">
+        <TextBlock x:Name="FormatChip" Text="NO STREAM" FontSize="11" FontWeight="Bold" Foreground="#93ACBA"/>
+      </Border>
+    </Grid>
+
+    <!-- stats -->
+    <Grid ColumnDefinitions="*,10,*,10,*" Margin="0,16,0,0">
+      <Border CornerRadius="14" Background="{StaticResource Card}" Padding="16,12">
+        <StackPanel>
+          <TextBlock Classes="label" Margin="0" Text="VIEWERS"/>
+          <TextBlock x:Name="ViewersText" Classes="stat" Text="0"/>
+        </StackPanel>
+      </Border>
+      <Border Grid.Column="2" CornerRadius="14" Background="{StaticResource Card}" Padding="16,12">
+        <StackPanel>
+          <TextBlock Classes="label" Margin="0" Text="FROM OBS · MBPS"/>
+          <TextBlock x:Name="InText" Classes="stat" Text="0.0"/>
+        </StackPanel>
+      </Border>
+      <Border Grid.Column="4" CornerRadius="14" Background="{StaticResource Card}" Padding="16,12">
+        <StackPanel>
+          <TextBlock Classes="label" Margin="0" Text="UPLOAD · MBPS"/>
+          <TextBlock x:Name="RateText" Classes="stat" Text="0.0"/>
+        </StackPanel>
+      </Border>
+    </Grid>
+
+    <!-- OBS -->
+    <TextBlock Classes="label" Text="OBS"/>
+    <Border CornerRadius="14" Background="{StaticResource Card}" Padding="8">
+      <StackPanel>
+        <Grid ColumnDefinitions="78,*,Auto">
+          <TextBlock Classes="rowLabel" Text="Server"/>
+          <TextBox x:Name="ServerBox" Grid.Column="1" Classes="mono"/>
+          <Button x:Name="CopyServerBtn" Grid.Column="2" Classes="small" Content="Copy" Click="CopyServer_Click"/>
+        </Grid>
+        <Grid ColumnDefinitions="78,*,Auto,Auto" Margin="0,6,0,0">
+          <TextBlock Classes="rowLabel" Text="Stream key"/>
+          <TextBox x:Name="KeyBox" Grid.Column="1" Classes="mono"/>
+          <Button x:Name="CopyKeyBtn" Grid.Column="2" Classes="small" Content="Copy" Click="CopyKey_Click"/>
+          <Button x:Name="NewKeyBtn" Grid.Column="3" Classes="small" Content="↻" Padding="12,8"
+                  ToolTip.Tip="Make a new stream key (the old link stops working)" AutomationProperties.Name="New stream key"
+                  Click="NewKey_Click"/>
+        </Grid>
+        <Grid ColumnDefinitions="*,Auto" Margin="0,10,0,0">
+          <TextBox x:Name="ObsPass" Classes="field" PasswordChar="●" Watermark="OBS WebSocket password (if it has one)"
+                   ToolTip.Tip="OBS: Tools → WebSocket Server Settings → Show Connect Info. Leave empty if authentication is off."
+                   AutomationProperties.Name="OBS WebSocket password"/>
+          <Button x:Name="SetupBtn" Grid.Column="1" Classes="small accent" Padding="16,0" MinHeight="40"
+                  VerticalContentAlignment="Center" Content="Set up OBS" Click="Setup_Click"/>
+        </Grid>
+        <TextBlock x:Name="ObsText" Margin="6,10,4,2" FontSize="11.5" TextWrapping="Wrap" LineHeight="17" Foreground="#93ACBA"
+                   Text="Set up OBS fills in OBS's stream server and key for you. First, in OBS: Tools → WebSocket Server Settings → tick 'Enable WebSocket server'."/>
+      </StackPanel>
+    </Border>
+
+    <!-- public address -->
+    <TextBlock Classes="label" Text="PUBLIC ADDRESS  ·  OPTIONAL, E.G. 3BB DDNS"/>
+    <Grid ColumnDefinitions="*,8,96"
+          ToolTip.Tip="Leave empty to use your public IP and port 8554. Behind CGNAT (3BB, AIS...), enter your DDNS domain and one of its ports.">
+      <TextBox x:Name="HostBox" Classes="field" LostFocus="Net_LostFocus" AutomationProperties.Name="Public address"/>
+      <TextBox x:Name="PortBox" Grid.Column="2" Classes="field" LostFocus="Net_LostFocus" AutomationProperties.Name="Public port"/>
+    </Grid>
+
+    <!-- link -->
+    <TextBlock Classes="label" Text="VRCHAT LINK  ·  SHARE WITH FRIENDS"/>
+    <Border CornerRadius="14" Background="{StaticResource Card}" Padding="6">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBox x:Name="LinkBox" Classes="mono" Padding="8,0"/>
+        <Button x:Name="CopyBtn" Grid.Column="1" Classes="small accent" Padding="16,9" Content="Copy" Click="Copy_Click"/>
+      </Grid>
+    </Border>
+
+    <Border CornerRadius="12" BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="12,9" Margin="0,8,0,0">
+      <Grid ColumnDefinitions="Auto,*">
+        <Ellipse x:Name="NetDot" Width="8" Height="8" Fill="#5E7686" Margin="0,5,10,0" VerticalAlignment="Top"/>
+        <TextBlock x:Name="NetText" Grid.Column="1" FontSize="11.5" TextWrapping="Wrap" Foreground="#B9CED8" LineHeight="17"/>
+      </Grid>
+    </Border>
+
+    <TextBlock x:Name="Hint" Margin="2,14,0,0" FontSize="11" Foreground="#5E7686" TextWrapping="Wrap" LineHeight="17"/>
+  </StackPanel>
+</Window>

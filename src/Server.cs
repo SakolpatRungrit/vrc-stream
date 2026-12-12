@@ -7,6 +7,7 @@ namespace VRCStream;
 public sealed class Server : IDisposable
 {
     static readonly string Tools = Path.Combine(AppContext.BaseDirectory, "tools");
+    static readonly string Exe = Path.Combine(Tools, OperatingSystem.IsWindows() ? "mediamtx.exe" : "mediamtx");
     Process? mtx;
 
     public bool Died => mtx is { HasExited: true };
@@ -21,7 +22,7 @@ public sealed class Server : IDisposable
         Directory.CreateDirectory(Settings.Dir);
         try { File.Delete(LogPath); } catch (IOException) { }   // one session per log; never block startup
         // Working directory = Settings.Dir, so the config's relative logFile lands in %AppData%\VRCStream.
-        mtx = Process.Start(new ProcessStartInfo(Path.Combine(Tools, "mediamtx.exe"), $"\"{Path.Combine(Tools, "mediamtx.yml")}\"")
+        mtx = Process.Start(new ProcessStartInfo(Exe, $"\"{Path.Combine(Tools, "mediamtx.yml")}\"")
         {
             UseShellExecute = false,
             CreateNoWindow = true,

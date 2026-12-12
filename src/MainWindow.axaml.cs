@@ -1,25 +1,22 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Net;
-using System.Net.Http;
 using System.Net.Sockets;
 using System.Text.Json;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Media.Animation;
-using System.Windows.Threading;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Threading;
 
 namespace VRCStream;
 
 public partial class MainWindow : Window
 {
-    static readonly Brush Red = new SolidColorBrush(Color.FromRgb(0xE5, 0x48, 0x4D));
-    static readonly Brush HintGray = new SolidColorBrush(Color.FromRgb(0x5E, 0x76, 0x86));
-    static readonly Brush Green = new SolidColorBrush(Color.FromRgb(0x3D, 0xD6, 0x8C));
-    static readonly Brush Amber = new SolidColorBrush(Color.FromRgb(0xF5, 0xA5, 0x24));
-    static readonly Brush Muted = new SolidColorBrush(Color.FromRgb(0x93, 0xAC, 0xBA));
+    static readonly IBrush Red = new SolidColorBrush(Color.FromRgb(0xE5, 0x48, 0x4D));
+    static readonly IBrush HintGray = new SolidColorBrush(Color.FromRgb(0x5E, 0x76, 0x86));
+    static readonly IBrush Green = new SolidColorBrush(Color.FromRgb(0x3D, 0xD6, 0x8C));
+    static readonly IBrush Amber = new SolidColorBrush(Color.FromRgb(0xF5, 0xA5, 0x24));
+    static readonly IBrush Muted = new SolidColorBrush(Color.FromRgb(0x93, 0xAC, 0xBA));
     const int Port = 8554;                              // MediaMTX on this PC
     const string ObsServer = "rtmp://localhost/live";   // where OBS publishes; MediaMTX accepts it from this PC only
     int mappedPort;           // router port we opened via UPnP
@@ -31,8 +28,6 @@ public partial class MainWindow : Window
     readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(3) };
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(1) };
     readonly DispatcherTimer updateTimer = new() { Interval = TimeSpan.FromHours(6) };
-    readonly DoubleAnimation pulse = new(1, 0.25, TimeSpan.FromMilliseconds(700))
-        { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever };
 
     string linkHost = "", link = "", hint = "", state = "";
     string? shownProblem;
@@ -46,20 +41,19 @@ public partial class MainWindow : Window
         TitleText.Text = $"VRC Stream  v{Updater.Current}";
         ServerBox.Text = ObsServer;
         KeyBox.Text = settings.StreamKey;
-        ObsPass.Password = settings.ObsPassword;
+        ObsPass.Text = settings.ObsPassword;
         HostBox.Text = settings.PublicHost;
         PortBox.Text = settings.PublicPort.ToString();
-        Loaded += OnLoaded;
+        Opened += OnOpened;
         Closing += OnClosing;
     }
 
-    async void OnLoaded(object sender, RoutedEventArgs e)
+    async void OnOpened(object? sender, EventArgs e)
     {
         try { server.Start(); }
         catch (Exception ex)
         {
-            MessageBox.Show($"Couldn't start the stream server.\n\n{ex.Message}\n\nKeep the 'tools' folder next to VRCStream.exe.", "VRC Stream");
-            Close();
+            ShowError($"Couldn't start the stream server: {ex.Message}. Keep the 'tools' folder next to the VRCStream program.");
             return;
         }
         timer.Tick += async (_, _) => await Poll();
@@ -70,11 +64,11 @@ public partial class MainWindow : Window
         await SetupNetwork();
     }
 
-    void OnClosing(object? sender, CancelEventArgs e)
+    void OnClosing(object? sender, WindowClosingEventArgs e)
     {
         timer.Stop();
         updateTimer.Stop();
-        settings.ObsPassword = ObsPass.Password;
+        settings.ObsPassword = ObsPass.Text ?? "";
         settings.Save();
         server.Dispose();
         if (mappedPort != 0) Task.Run(() => Upnp.Unmap(mappedPort)).Wait(3000);   // close the router port again
@@ -82,9 +76,9 @@ public partial class MainWindow : Window
 
     // ---------- OBS ----------
 
-    async void Setup_Click(object sender, RoutedEventArgs e)
+    async void Setup_Click(object? sender, RoutedEventArgs e)
     {
-        settings.ObsPassword = ObsPass.Password;
+        settings.ObsPassword = ObsPass.Text ?? "";
         settings.Save();
         SetupBtn.IsEnabled = false;
         ObsText.Foreground = Muted;
@@ -95,7 +89,7 @@ public partial class MainWindow : Window
         ObsText.Text = error ?? "Done - OBS now streams to VRC Stream. Press Start Streaming in OBS and this window turns LIVE.";
     }
 
-    void NewKey_Click(object sender, RoutedEventArgs e)
+    void NewKey_Click(object? sender, RoutedEventArgs e)
     {
         settings.StreamKey = Settings.NewKey();
         settings.Save();
@@ -105,9 +99,6 @@ public partial class MainWindow : Window
         ObsText.Text = "New stream key. Click Set up OBS again (or paste the key into OBS), and share the new link.";
     }
 
-    void ObsPass_Changed(object sender, RoutedEventArgs e) =>
-        PassHint.Visibility = ObsPass.Password == "" ? Visibility.Visible : Visibility.Collapsed;
-
     // ---------- updates ----------
 
     async Task CheckUpdate()
@@ -115,10 +106,10 @@ public partial class MainWindow : Window
         update = await Updater.CheckAsync(http);
         if (update == null) return;
         UpdateText.Text = $"VRC Stream {update.Tag} is available";
-        UpdateBar.Visibility = Visibility.Visible;
+        UpdateBar.IsVisible = true;
     }
 
-    async void Update_Click(object sender, RoutedEventArgs e)
+    async void Update_Click(object? sender, RoutedEventArgs e)
     {
         if (update == null) return;
         UpdateBtn.IsEnabled = false;
@@ -136,19 +127,17 @@ public partial class MainWindow : Window
         }
     }
 
-    // ---------- small actions ----------
+    // ---------- copy ----------
 
-    void Copy_Click(object sender, RoutedEventArgs e) => Copy(CopyBtn, link);
-    void CopyServer_Click(object sender, RoutedEventArgs e) => Copy(CopyServerBtn, ObsServer);
-    void CopyKey_Click(object sender, RoutedEventArgs e) => Copy(CopyKeyBtn, settings.StreamKey);
-    void Min_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
-    void Close_Click(object sender, RoutedEventArgs e) => Close();
-    void Title_MouseDown(object sender, MouseButtonEventArgs e) => DragMove();
+    void Copy_Click(object? sender, RoutedEventArgs e) => Copy(CopyBtn, link);
+    void CopyServer_Click(object? sender, RoutedEventArgs e) => Copy(CopyServerBtn, ObsServer);
+    void CopyKey_Click(object? sender, RoutedEventArgs e) => Copy(CopyKeyBtn, settings.StreamKey);
 
-    static async void Copy(Button button, string text)
+    async void Copy(Button button, string text)
     {
-        if (text == "") return;
-        try { Clipboard.SetText(text); } catch { return; }   // clipboard can be locked by another app
+        var clipboard = Clipboard;   // the window is itself a TopLevel
+        if (text == "" || clipboard == null) return;
+        try { await clipboard.SetTextAsync(text); } catch { return; }   // clipboard can be locked by another app
         button.Content = "Copied ✓";
         await Task.Delay(1500);
         button.Content = "Copy";
@@ -215,10 +204,10 @@ public partial class MainWindow : Window
         LinkBox.Text = link;
     }
 
-    async void Net_LostFocus(object sender, RoutedEventArgs e)
+    async void Net_LostFocus(object? sender, RoutedEventArgs e)
     {
-        var host = HostBox.Text.Trim().Split("://")[^1].Trim('/');   // tolerate a pasted URL
-        if (!int.TryParse(PortBox.Text.Trim(), out int port) || port is < 1 or > 65535) port = Port;
+        var host = (HostBox.Text ?? "").Trim().Split("://")[^1].Trim('/');   // tolerate a pasted URL
+        if (!int.TryParse((PortBox.Text ?? "").Trim(), out int port) || port is < 1 or > 65535) port = Port;
         HostBox.Text = host;
         PortBox.Text = port.ToString();
         if (host == settings.PublicHost && port == settings.PublicPort) return;
@@ -228,7 +217,7 @@ public partial class MainWindow : Window
         await SetupNetwork();
     }
 
-    void SetNet(string text, Brush color)
+    void SetNet(string text, IBrush color)
     {
         NetText.Text = text;
         NetDot.Fill = color;
@@ -304,17 +293,17 @@ public partial class MainWindow : Window
 
     void SetState(string s)
     {
-        if (s == state) return;   // don't restart the pulse every tick
+        if (s == state) return;
         state = s;
-        var (text, color, pulsing) = s switch
+        var (text, color) = s switch
         {
-            "down" => ("SERVER OFFLINE", Color.FromRgb(0xE5, 0x48, 0x4D), false),
-            "waiting" => ("WAITING FOR OBS", Color.FromRgb(0xF5, 0xA5, 0x24), false),
-            _ => ("LIVE", Color.FromRgb(0x22, 0xE1, 0xFF), true),
+            "down" => ("SERVER OFFLINE", Color.FromRgb(0xE5, 0x48, 0x4D)),
+            "waiting" => ("WAITING FOR OBS", Color.FromRgb(0xF5, 0xA5, 0x24)),
+            _ => ("LIVE", Color.FromRgb(0x22, 0xE1, 0xFF)),
         };
         StatusText.Text = text;
         Dot.Fill = new SolidColorBrush(color);
-        Dot.BeginAnimation(OpacityProperty, pulsing ? pulse : null);
+        Dot.Classes.Set("pulse", s == "live");
         NewKeyBtn.IsEnabled = s != "live";   // a new key mid-stream would cut every viewer off
     }
 
@@ -326,7 +315,7 @@ public partial class MainWindow : Window
 
     static string LanIp()
     {
-        // The address Windows routes internet traffic from = the adapter behind your router.
+        // The address the OS routes internet traffic from = the adapter behind your router.
         // Skips Radmin (26.x), Hamachi, Tailscale and other VPN adapters that also have gateways.
         try
         {
@@ -339,6 +328,8 @@ public partial class MainWindow : Window
 
     static bool AddFirewallRule()
     {
+        // shortcut: Linux desktops rarely run a firewall by default; ufw users open 8554/tcp themselves.
+        if (!OperatingSystem.IsWindows()) return true;
         try
         {
             using var p = Process.Start(new ProcessStartInfo("netsh",

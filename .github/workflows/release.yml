@@ -11,23 +11,42 @@ permissions:
 
 jobs:
   build:
-    runs-on: windows-latest
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+          - os: ubuntu-latest
+            rid: linux-x64
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
-      - name: Version
-        id: ver
-        shell: pwsh
-        run: echo "tag=v$(([xml](Get-Content src/VRCStream.csproj)).Project.PropertyGroup.Version)" >> $env:GITHUB_OUTPUT
       - name: Build
         shell: pwsh
-        run: ./build.ps1
+        run: ./build.ps1 -Rid ${{ matrix.rid }}
       - uses: actions/upload-artifact@v4
         with:
-          name: VRCStream
-          path: dist/VRCStream.zip
+          name: ${{ matrix.rid }}
+          path: |
+            dist/VRCStream.zip
+            dist/VRCStream-linux-x64.tar.gz
+          if-no-files-found: error
+
+  # One job publishes both files, so the two builds never race to create the same release.
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version
+        id: ver
+        run: echo "tag=v$(grep -oP '(?<=<Version>)[^<]+' src/VRCStream.csproj)" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
@@ -35,4 +54,6 @@ jobs:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || steps.ver.outputs.tag }}
           target_commitish: ${{ github.sha }}
           overwrite_files: true
-          files: dist/VRCStream.zip
+          files: |
+            dist/**/VRCStream.zip
+            dist/**/VRCStream-linux-x64.tar.gz

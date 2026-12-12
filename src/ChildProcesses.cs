@@ -3,14 +3,16 @@ using System.Runtime.InteropServices;
 
 namespace VRCStream;
 
-/// Ties FFmpeg and MediaMTX to this app with a Windows job object: when VRC Stream exits for any reason
+/// Ties MediaMTX to this app with a Windows job object: when VRC Stream exits for any reason
 /// (closed, crashed, ended in Task Manager), Windows kills every process in the job.
+/// shortcut: Linux has no job objects; a leftover server after a crash is killed on the next start (Server.Start).
 public static class ChildProcesses
 {
-    static readonly IntPtr Job = CreateKillOnCloseJob();
+    static readonly IntPtr Job = OperatingSystem.IsWindows() ? CreateKillOnCloseJob() : IntPtr.Zero;
 
     public static void Add(Process p)
     {
+        if (Job == IntPtr.Zero) return;
         try { AssignProcessToJobObject(Job, p.Handle); } catch { }   // already exited
     }
 
