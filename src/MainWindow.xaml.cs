@@ -1,13 +1,12 @@
 using System.ComponentModel;
 using System.Diagnostics;
-using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
@@ -20,175 +19,142 @@ public partial class MainWindow : Window
     static readonly Brush HintGray = new SolidColorBrush(Color.FromRgb(0x5E, 0x76, 0x86));
     static readonly Brush Green = new SolidColorBrush(Color.FromRgb(0x3D, 0xD6, 0x8C));
     static readonly Brush Amber = new SolidColorBrush(Color.FromRgb(0xF5, 0xA5, 0x24));
-    static readonly Brush Ink = new SolidColorBrush(Color.FromRgb(0x04, 0x13, 0x1A));
-    static readonly string[] Modes = { "Fast", "Compatible", "CPU" };
-    const int Port = 8554;   // MediaMTX on this PC
+    static readonly Brush Muted = new SolidColorBrush(Color.FromRgb(0x93, 0xAC, 0xBA));
+    const int Port = 8554;                              // MediaMTX on this PC
+    const string ObsServer = "rtmp://localhost/live";   // where OBS publishes; MediaMTX accepts it from this PC only
     int mappedPort;           // router port we opened via UPnP
     int netRun;               // newest SetupNetwork call; older ones bail out
     int ExtPort => settings.PublicPort is > 0 and < 65536 ? settings.PublicPort : Port;
 
     readonly Settings settings = Settings.Load();
-    readonly Streamer streamer = new();
+    readonly Server server = new();
     readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(3) };
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(1) };
+    readonly DispatcherTimer updateTimer = new() { Interval = TimeSpan.FromHours(6) };
     readonly DoubleAnimation pulse = new(1, 0.25, TimeSpan.FromMilliseconds(700))
         { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever };
-    readonly Brush goBrush;
 
-    string encoder = "", link = "", hint = "", state = "", encoderNote = "";
-    long lastBytes;
+    string linkHost = "", link = "", hint = "", state = "";
+    string? shownProblem;
+    long lastSent, lastReceived;
     bool polling;
+    Updater.Release? update;
 
     public MainWindow()
     {
         InitializeComponent();
-        goBrush = GoBtn.Background;
-        var v = typeof(App).Assembly.GetName().Version!;
-        TitleText.Text = $"VRC Stream  v{v.Major}.{v.Minor}.{v.Build}";
-
-        ResCombo.ItemsSource = new[] { "Native", "1440p", "1080p", "720p" };
-        FpsCombo.ItemsSource = new[] { 60, 30 };
-        RateCombo.ItemsSource = new[] { 6, 8, 12, 16, 20 };
-        ResCombo.SelectedItem = settings.Resolution;
-        if (ResCombo.SelectedIndex < 0) ResCombo.SelectedItem = "1080p";
-        FpsCombo.SelectedItem = settings.Fps;
-        if (FpsCombo.SelectedIndex < 0) FpsCombo.SelectedItem = 60;
-        RateCombo.SelectedItem = settings.BitrateMbps;
-        if (RateCombo.SelectedIndex < 0) RateCombo.SelectedItem = 8;
-        RefreshAudio();
-        ModeCombo.ItemsSource = new[] { "Fast  ·  GPU zero-copy", "Compatible  ·  NV12 like OBS", "CPU  ·  x264, leaves the GPU to VR" };
-        ModeCombo.SelectedIndex = Math.Max(0, Array.IndexOf(Modes, settings.Mode));
+        TitleText.Text = $"VRC Stream  v{Updater.Current}";
+        ServerBox.Text = ObsServer;
+        KeyBox.Text = settings.StreamKey;
+        ObsPass.Password = settings.ObsPassword;
         HostBox.Text = settings.PublicHost;
         PortBox.Text = settings.PublicPort.ToString();
-
-        streamer.FpsChanged += fps => Dispatcher.InvokeAsync(() => FpsText.Text = fps.ToString("0"));
-        streamer.Died += msg => Dispatcher.InvokeAsync(() => OnDied(msg));
-
         Loaded += OnLoaded;
         Closing += OnClosing;
     }
 
     async void OnLoaded(object sender, RoutedEventArgs e)
     {
-        RefreshSources();
-        try
-        {
-            streamer.StartServer();
-            EncoderChip.Text = "DETECTING GPU…";
-            string nvencError = "";
-            encoder = await Task.Run(() => Streamer.DetectEncoder(out nvencError));
-            if (nvencError != "") encoderNote = $"\nNVIDIA encoder unavailable: {nvencError}";
-        }
+        try { server.Start(); }
         catch (Exception ex)
         {
-            MessageBox.Show($"Couldn't start.\n\n{ex.Message}\n\nKeep the 'tools' folder next to VRCStream.exe.", "VRC Stream");
+            MessageBox.Show($"Couldn't start the stream server.\n\n{ex.Message}\n\nKeep the 'tools' folder next to VRCStream.exe.", "VRC Stream");
             Close();
             return;
         }
-        EncoderChip.Text = encoder switch
-        {
-            "h264_nvenc" => "NVIDIA NVENC",
-            "h264_amf" => "AMD AMF",
-            "h264_qsv" => "INTEL QUICKSYNC",
-            _ => "CPU x264",
-        };
-        await SetupNetwork();
         timer.Tick += async (_, _) => await Poll();
         timer.Start();
+        updateTimer.Tick += async (_, _) => await CheckUpdate();
+        updateTimer.Start();
+        _ = CheckUpdate();
+        await SetupNetwork();
     }
 
     void OnClosing(object? sender, CancelEventArgs e)
     {
         timer.Stop();
-        SaveUi();
-        streamer.Dispose();
+        updateTimer.Stop();
+        settings.ObsPassword = ObsPass.Password;
+        settings.Save();
+        server.Dispose();
         if (mappedPort != 0) Task.Run(() => Upnp.Unmap(mappedPort)).Wait(3000);   // close the router port again
     }
 
-    // ---------- actions ----------
+    // ---------- OBS ----------
 
-    async void Go_Click(object sender, RoutedEventArgs e)
+    async void Setup_Click(object sender, RoutedEventArgs e)
     {
-        if (streamer.Live)
-        {
-            streamer.Stop();
-            await Refresh();
-            return;
-        }
-        if (SourceCombo.SelectedItem is not CaptureSource src) { ShowError("Pick something to share first."); return; }
+        settings.ObsPassword = ObsPass.Password;
+        settings.Save();
+        SetupBtn.IsEnabled = false;
+        ObsText.Foreground = Muted;
+        ObsText.Text = "Talking to OBS…";
+        var error = await Obs.SetStreamAsync(settings.ObsPassword, ObsServer, settings.StreamKey);
+        SetupBtn.IsEnabled = true;
+        ObsText.Foreground = error == null ? Green : Amber;
+        ObsText.Text = error ?? "Done - OBS now streams to VRC Stream. Press Start Streaming in OBS and this window turns LIVE.";
+    }
 
-        SaveUi();
-        int audioPid = settings.AudioApp switch { "" => -1, "*" => 0, var app => AppAudioCapture.FindPid(app) };
-        if (audioPid == 0 && settings.AudioApp != "*") { ShowError($"{AudioCombo.SelectedItem} isn't running - start it, or pick other audio."); return; }
-        Hint.Foreground = HintGray;
-        Hint.Text = hint;
-        try { streamer.Start(src, settings, encoder, audioPid); }
+    void NewKey_Click(object sender, RoutedEventArgs e)
+    {
+        settings.StreamKey = Settings.NewKey();
+        settings.Save();
+        KeyBox.Text = settings.StreamKey;
+        UpdateLinkText();
+        ObsText.Foreground = Amber;
+        ObsText.Text = "New stream key. Click Set up OBS again (or paste the key into OBS), and share the new link.";
+    }
+
+    void ObsPass_Changed(object sender, RoutedEventArgs e) =>
+        PassHint.Visibility = ObsPass.Password == "" ? Visibility.Visible : Visibility.Collapsed;
+
+    // ---------- updates ----------
+
+    async Task CheckUpdate()
+    {
+        update = await Updater.CheckAsync(http);
+        if (update == null) return;
+        UpdateText.Text = $"VRC Stream {update.Tag} is available";
+        UpdateBar.Visibility = Visibility.Visible;
+    }
+
+    async void Update_Click(object sender, RoutedEventArgs e)
+    {
+        if (update == null) return;
+        UpdateBtn.IsEnabled = false;
+        UpdateBtn.Content = "Downloading…";
+        try
+        {
+            await Updater.InstallAsync(update);
+            Close();   // the update script waits for us to exit, swaps the files and starts the new version
+        }
         catch (Exception ex)
         {
-            var errorLog = Path.Combine(Settings.Dir, "error.log");
-            File.WriteAllText(errorLog, ex.ToString());   // full stack trace for bug reports
-            ShowError($"{ex.Message}\nDetails: {errorLog}");
-            return;
+            UpdateBtn.IsEnabled = true;
+            UpdateBtn.Content = "Update";
+            ShowError($"Update failed: {ex.Message}. You can download it from the GitHub Releases page instead.");
         }
-        CopyLink();
-        await Refresh();
     }
 
-    void OnDied(string msg)
-    {
-        ShowError($"Stream stopped: {msg}\nDetails: {Streamer.LogPath}");
-        _ = Refresh();
-    }
+    // ---------- small actions ----------
 
-    void Copy_Click(object sender, RoutedEventArgs e) => CopyLink();
-    void Refresh_Click(object sender, RoutedEventArgs e) => RefreshSources();
+    void Copy_Click(object sender, RoutedEventArgs e) => Copy(CopyBtn, link);
+    void CopyServer_Click(object sender, RoutedEventArgs e) => Copy(CopyServerBtn, ObsServer);
+    void CopyKey_Click(object sender, RoutedEventArgs e) => Copy(CopyKeyBtn, settings.StreamKey);
     void Min_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
     void Close_Click(object sender, RoutedEventArgs e) => Close();
     void Title_MouseDown(object sender, MouseButtonEventArgs e) => DragMove();
 
-    // ---------- helpers ----------
-
-    void RefreshAudio()
+    static async void Copy(Button button, string text)
     {
-        string keep = (AudioCombo.SelectedItem as AudioApp)?.Name ?? settings.AudioApp;
-        var list = new List<AudioApp> { new("", "Off"), new("*", "All PC audio") };
-        try { list.AddRange(AppAudioCapture.Playing()); } catch { }   // no output device
-        if (list.All(a => a.Name != keep)) list.Add(new(keep, keep));   // remembered app that is quiet right now
-        AudioCombo.ItemsSource = list;
-        AudioCombo.SelectedItem = list.First(a => a.Name == keep);
-    }
-
-    // Re-list apps each time the menu is opened by mouse, so newly playing apps show up.
-    void Audio_PreviewMouseDown(object sender, MouseButtonEventArgs e)
-    {
-        if (!AudioCombo.IsDropDownOpen) RefreshAudio();
-    }
-
-    void RefreshSources()
-    {
-        var list = Sources.List(new WindowInteropHelper(this).Handle);
-        SourceCombo.ItemsSource = list;
-        SourceCombo.SelectedItem = list.FirstOrDefault(s => s.Key == settings.SourceKey) ?? list.FirstOrDefault();
-    }
-
-    void SaveUi()
-    {
-        if (SourceCombo.SelectedItem is CaptureSource s) settings.SourceKey = s.Key;
-        settings.Resolution = ResCombo.SelectedItem as string ?? "1080p";
-        settings.Fps = FpsCombo.SelectedItem as int? ?? 60;
-        settings.BitrateMbps = RateCombo.SelectedItem as int? ?? 8;
-        settings.AudioApp = (AudioCombo.SelectedItem as AudioApp)?.Name ?? "*";
-        settings.Mode = Modes[Math.Max(0, ModeCombo.SelectedIndex)];
-        settings.Save();
-    }
-
-    async void CopyLink()
-    {
-        try { Clipboard.SetText(link); } catch { return; }   // clipboard can be locked by another app
-        CopyBtn.Content = "Copied ✓";
+        if (text == "") return;
+        try { Clipboard.SetText(text); } catch { return; }   // clipboard can be locked by another app
+        button.Content = "Copied ✓";
         await Task.Delay(1500);
-        CopyBtn.Content = "Copy";
+        button.Content = "Copy";
     }
+
+    // ---------- network ----------
 
     /// Public-IP link + automatic router port opening, with a plain-language verdict on whether friends can connect.
     async Task SetupNetwork()
@@ -217,12 +183,11 @@ public partial class MainWindow : Window
             if (run != netRun) return;
         }
 
-        link = $"rtspt://{host}:{ext}/{settings.StreamPath}";
-        LinkBox.Text = link;
+        linkHost = host;
+        UpdateLinkText();
         hint = "Everyone watching needs 'Allow Untrusted URLs' on in VRChat. Paste the link into an AVPro video player. " +
-               "Public instances only play it if the world allows your address." + encoderNote;
-        Hint.Foreground = HintGray;
-        Hint.Text = hint;
+               "Public instances only play it if the world allows your address.";
+        if (shownProblem == null) { Hint.Foreground = HintGray; Hint.Text = hint; }
 
         if (!settings.FirewallRuleAdded) { settings.FirewallRuleAdded = AddFirewallRule(); settings.Save(); }
 
@@ -230,7 +195,7 @@ public partial class MainWindow : Window
             SetNet($"Couldn't open the port automatically ({why}). In your router, forward TCP {ext} to {lan} port {Port}.", Amber);
         else if (!custom && routerIp != host)
             SetNet($"Your ISP uses CGNAT (router {routerIp}, internet sees {host}), so this address can't be reached from outside. " +
-                   "Use your ISP's DDNS port service (e.g. 3BB DDNS) and enter its address and port below.", Red);
+                   "Use your ISP's DDNS port service (e.g. 3BB DDNS) and enter its address and port above.", Red);
         else if (await CanReach(host, ext))
         {
             if (run == netRun) SetNet($"Ready for friends - port {ext} forwards to this PC.", Green);
@@ -241,6 +206,13 @@ public partial class MainWindow : Window
                    "(your own PC often can't test it from inside).", Amber);
         else
             SetNet("Port open, so friends can connect - but your router can't loop back, so your own VRChat may not play this link.", Amber);
+    }
+
+    void UpdateLinkText()
+    {
+        if (linkHost == "") return;
+        link = $"rtspt://{linkHost}:{ExtPort}/{settings.StreamPath}";
+        LinkBox.Text = link;
     }
 
     async void Net_LostFocus(object sender, RoutedEventArgs e)
@@ -270,19 +242,16 @@ public partial class MainWindow : Window
         catch { return false; }
     }
 
-    async Task Refresh()
-    {
-        state = "";   // force SetState to redraw
-        await Poll();
-    }
+    // ---------- status ----------
 
     async Task Poll()
     {
         if (polling) return;
         polling = true;
-        bool up = false, ready = false;
+        bool up = false, live = false;
         int viewers = 0;
-        long bytes = 0;
+        long sent = 0, received = 0;
+        var tracks = new List<string>();
         try
         {
             using var doc = JsonDocument.Parse(await http.GetStringAsync("http://127.0.0.1:9997/v3/paths/list"));
@@ -291,24 +260,47 @@ public partial class MainWindow : Window
             {
                 if (it.GetProperty("name").GetString() != settings.StreamPath) continue;
                 // "ready" on older MediaMTX, "online" on newer
-                ready = (it.TryGetProperty("ready", out var r) && r.ValueKind == JsonValueKind.True) ||
-                        (it.TryGetProperty("online", out var o) && o.ValueKind == JsonValueKind.True);
-                if (!ready) continue;
+                live = (it.TryGetProperty("ready", out var r) && r.ValueKind == JsonValueKind.True) ||
+                       (it.TryGetProperty("online", out var o) && o.ValueKind == JsonValueKind.True);
+                if (!live) continue;
                 viewers = it.TryGetProperty("readers", out var rd) && rd.ValueKind == JsonValueKind.Array ? rd.GetArrayLength() : 0;
-                bytes = it.TryGetProperty("bytesSent", out var b) ? b.GetInt64() : 0;   // upload to all viewers
+                sent = it.TryGetProperty("bytesSent", out var s) ? s.GetInt64() : 0;           // upload to all viewers
+                received = it.TryGetProperty("bytesReceived", out var b) ? b.GetInt64() : 0;  // coming in from OBS
+                if (it.TryGetProperty("tracks", out var t) && t.ValueKind == JsonValueKind.Array)
+                    foreach (var track in t.EnumerateArray())   // "H264" on older MediaMTX, { "codec": ... } on newer
+                        tracks.Add(track.ValueKind == JsonValueKind.String ? track.GetString()!
+                            : track.TryGetProperty("codec", out var c) ? c.GetString() ?? "" : "");
             }
         }
         catch { }
         finally { polling = false; }
 
         ViewersText.Text = viewers.ToString();
-        RateText.Text = ready && lastBytes > 0 ? ((bytes - lastBytes) * 8 / 1e6).ToString("0.0") : "0.0";
-        lastBytes = ready ? bytes : 0;
-        if (!streamer.Live) FpsText.Text = "0";
-        if (!up && streamer.ServerDied)
-            ShowError($"The stream server stopped. Port {Port} is probably used by another program (an old VRC Stream or MediaMTX?) - close it and restart this app.");
-        SetState(!up ? "down" : ready ? "live" : streamer.Live ? "connecting" : "ready");
+        RateText.Text = Mbps(live, sent, lastSent);
+        InText.Text = Mbps(live, received, lastReceived);
+        lastSent = live ? sent : 0;
+        lastReceived = live ? received : 0;
+        FormatChip.Text = live && tracks.Count > 0 ? string.Join(" · ", tracks).ToUpperInvariant() : "NO STREAM";
+
+        string? problem =
+            !up && server.Died ? $"The stream server stopped. Port {Port} is probably used by another program (an old VRC Stream or MediaMTX?) - close it and restart this app."
+            : !live ? null
+            : !tracks.Contains("H264") ? $"OBS is sending {tracks.FirstOrDefault() ?? "an unknown format"}, but VRChat needs H.264. " +
+                                         "In OBS: Settings → Output → Video Encoder → an H.264 encoder (e.g. NVIDIA NVENC H.264)."
+            : !tracks.Any(x => x.Contains("MPEG-4 Audio") || x.Contains("AAC")) ? "OBS is sending no AAC audio, so viewers won't hear anything. Check OBS's audio sources and Output → Audio."
+            : null;
+        if (problem != shownProblem)
+        {
+            shownProblem = problem;
+            Hint.Foreground = problem == null ? HintGray : Red;
+            Hint.Text = problem ?? hint;
+        }
+
+        SetState(!up ? "down" : live ? "live" : "waiting");
     }
+
+    static string Mbps(bool live, long bytes, long last) =>
+        live && last > 0 ? ((bytes - last) * 8 / 1e6).ToString("0.0") : "0.0";
 
     void SetState(string s)
     {
@@ -317,20 +309,13 @@ public partial class MainWindow : Window
         var (text, color, pulsing) = s switch
         {
             "down" => ("SERVER OFFLINE", Color.FromRgb(0xE5, 0x48, 0x4D), false),
-            "ready" => ("READY", Color.FromRgb(0x3D, 0xD6, 0x8C), false),
-            "connecting" => ("CONNECTING", Color.FromRgb(0xF5, 0xA5, 0x24), true),
+            "waiting" => ("WAITING FOR OBS", Color.FromRgb(0xF5, 0xA5, 0x24), false),
             _ => ("LIVE", Color.FromRgb(0x22, 0xE1, 0xFF), true),
         };
         StatusText.Text = text;
         Dot.Fill = new SolidColorBrush(color);
         Dot.BeginAnimation(OpacityProperty, pulsing ? pulse : null);
-
-        bool active = streamer.Live;
-        GoBtn.Content = active ? "END STREAM" : "GO LIVE";
-        GoBtn.Background = active ? Red : goBrush;
-        GoBtn.Foreground = active ? Brushes.White : Ink;   // dark text keeps contrast on the bright cyan
-        GoBtn.IsEnabled = s != "down";
-        SettingsPanel.IsEnabled = !active;
+        NewKeyBtn.IsEnabled = s != "live";   // a new key mid-stream would cut every viewer off
     }
 
     void ShowError(string msg)

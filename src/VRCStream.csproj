@@ -9,11 +9,12 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>VRCStream</AssemblyName>
     <RootNamespace>VRCStream</RootNamespace>
-    <Version>1.2.4</Version>
+    <Version>2.0.0</Version>
+    <ApplicationIcon>logo.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="NAudio" Version="2.2.1" />
+    <Resource Include="logo.ico" />   <!-- window + taskbar icon; ApplicationIcon covers the .exe -->
   </ItemGroup>
 
 </Project>
